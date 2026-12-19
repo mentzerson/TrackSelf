@@ -1,0 +1,544 @@
+package com.trackself.app.ui.seance
+
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.trackself.app.data.repository.TrackSelfRepository
+import com.trackself.app.data.repository.WorkoutSummaryData
+import com.trackself.app.ui.theme.TrackSelfThemeTokens
+import com.trackself.app.util.FormatUtils
+import kotlinx.coroutines.delay
+import java.util.Locale
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+
+/**
+ * Post-workout celebration recap card modeled directly after Screenshot 1
+ * ("PLUS FORT QUE LA DERNIÈRE FOIS." — green tonnage hero card with fun weight comparison,
+ * 3 stat tiles for Durée/Séries/Exercices, and EN PROGRÈS PR list).
+ */
+@Composable
+fun WorkoutSummaryScreen(
+    sessionId: Long,
+    repository: TrackSelfRepository,
+    onClose: () -> Unit
+) {
+    val colors = TrackSelfThemeTokens.colors
+    val context = LocalContext.current
+    var summary by remember(sessionId) { mutableStateOf<WorkoutSummaryData?>(null) }
+    var isLoading by remember(sessionId) { mutableStateOf(true) }
+
+    LaunchedEffect(sessionId) {
+        isLoading = true
+        try {
+            summary = repository.getWorkoutSummary(sessionId)
+        } finally {
+            isLoading = false
+        }
+    }
+
+    if (isLoading) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(color = colors.accent)
+        }
+        return
+    }
+
+    val data = summary
+    if (data == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Séance introuvable",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = "Cette séance a peut-être été supprimée ou n'est plus disponible.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary
+                )
+                Spacer(Modifier.height(4.dp))
+                Button(
+                    onClick = onClose,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent
+                    )
+                ) {
+                    Text("Retour", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        return
+    }
+
+    val session = data.session
+    var isExiting by remember(session.id) { mutableStateOf(false) }
+    fun triggerExit() {
+        if (!isExiting) isExiting = true
+    }
+    BackHandler(enabled = !isExiting) {
+        triggerExit()
+    }
+    LaunchedEffect(isExiting) {
+        if (isExiting) {
+            delay(360L)
+            onClose()
+        }
+    }
+    val comparison = remember(session.totalVolumeKg) {
+        FormatUtils.tonnageComparison(session.totalVolumeKg)
+    }
+    val countUp = remember(session.id) { Animatable(0f) }
+    LaunchedEffect(session.id) {
+        countUp.snapTo(0f)
+        countUp.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing)
+        )
+    }
+    val progress = countUp.value
+    val animatedTonnage = if (progress >= 0.999f) {
+        comparison.formattedTonnage
+    } else if (session.totalVolumeKg >= 1000.0) {
+        String.format(Locale.FRANCE, "%.1f t", (session.totalVolumeKg * progress) / 1000.0)
+    } else {
+        "${(session.totalVolumeKg * progress).roundToInt()} kg"
+    }
+    val animatedDuration = FormatUtils.formatDurationShort(
+        if (progress >= 0.999f) session.durationSeconds else (session.durationSeconds * progress).roundToLong()
+    )
+    val animatedSets = "${if (progress >= 0.999f) session.totalSets else (session.totalSets * progress).roundToInt()}"
+    val animatedExercises = "${if (progress >= 0.999f) session.exerciseCount else (session.exerciseCount * progress).roundToInt()}"
+    val isStronger = (data.volumeChangePercent ?: 0) > 0 || data.progressedExercises.isNotEmpty()
+    val headlineLine1 = if (isStronger) "PLUS FORT QUE" else "SÉANCE"
+    val headlineLine2 = if (isStronger) "LA DERNIÈRE FOIS." else "VALIDÉE."
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        colors.accentSoft,
+                        colors.background,
+                        colors.background
+                    )
+                )
+            )
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column {
+            Spacer(Modifier.height(12.dp))
+
+            StaggeredReveal(key = session.id, delayMillis = 0, isExiting = isExiting, exitDelayMillis = 160) {
+                Column {
+                    Text(
+                        text = headlineLine1,
+                        style = MaterialTheme.typography.displayLarge,
+                        fontWeight = FontWeight.Black,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = headlineLine2,
+                        style = MaterialTheme.typography.displayLarge,
+                        fontWeight = FontWeight.Black,
+                        color = colors.secondary
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+
+                    Text(
+                        text = "${session.templateName} · ${FormatUtils.formatFullDateFromMillis(session.finishedAt)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            // Big palette-driven tonnage hero card
+            StaggeredReveal(key = session.id, delayMillis = 60, isExiting = isExiting, exitDelayMillis = 120) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(colors.accent, colors.trendGain)
+                            )
+                        )
+                        .padding(20.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "J'AI SOULEVÉ",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onAccent.copy(alpha = 0.85f)
+                            )
+                            data.volumeChangePercent?.let { pct ->
+                                val prefix = if (pct >= 0) "+" else ""
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color.White)
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "$prefix$pct % vs dernière fois",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = colors.trendGain
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = animatedTonnage,
+                                    style = MaterialTheme.typography.displayLarge,
+                                    fontSize = 48.sp,
+                                    lineHeight = 52.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = colors.onAccent
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = comparison.funLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onAccent.copy(alpha = 0.92f)
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(66.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    painter = painterResource(id = comparison.iconRes),
+                                    contentDescription = comparison.funLabel,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(40.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // 3 stat tiles: Durée | Séries | Exercices
+            StaggeredReveal(key = session.id, delayMillis = 120, isExiting = isExiting, exitDelayMillis = 80) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SummaryStatTile(
+                        value = animatedDuration,
+                        label = "Durée",
+                        modifier = Modifier.weight(1f)
+                    )
+                    SummaryStatTile(
+                        value = animatedSets,
+                        label = "Séries",
+                        modifier = Modifier.weight(1f)
+                    )
+                    SummaryStatTile(
+                        value = animatedExercises,
+                        label = "Exercices",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            StaggeredReveal(key = session.id, delayMillis = 180, isExiting = isExiting, exitDelayMillis = 40) {
+                Column {
+                    // EN PROGRÈS card
+                    if (data.progressedExercises.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(colors.card)
+                                .padding(16.dp)
+                        ) {
+                            Text(
+                                text = "EN PROGRÈS",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Black,
+                                color = colors.secondary
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            data.progressedExercises.forEachIndexed { idx, item ->
+                                if (idx > 0) {
+                                    HorizontalDivider(
+                                        color = colors.border,
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = item.exerciseName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "${FormatUtils.formatWeight(item.bestWeightKg)} kg",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = colors.textPrimary
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = FormatUtils.formatDelta(item.deltaKg),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.secondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(18.dp))
+                    }
+
+                    // Brand signature
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(colors.accent)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "TRACKSELF",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Black,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "Suivi personnel",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.accent
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(28.dp))
+
+        // Action buttons
+        StaggeredReveal(key = session.id, delayMillis = 240, isExiting = isExiting, exitDelayMillis = 0) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val text = buildString {
+                            appendLine("💪 TrackSelf — ${session.templateName}")
+                            appendLine("Volume total : ${comparison.formattedTonnage} (${comparison.funLabel})")
+                            appendLine("⏱ ${FormatUtils.formatDurationShort(session.durationSeconds)} · ${session.totalSets} séries · ${session.exerciseCount} exercices")
+                            if (data.progressedExercises.isNotEmpty()) {
+                                appendLine("\n🔥 En progrès :")
+                                data.progressedExercises.forEach {
+                                    appendLine("• ${it.exerciseName} : ${FormatUtils.formatWeight(it.bestWeightKg)} kg (${FormatUtils.formatDelta(it.deltaKg)} kg)")
+                                }
+                            }
+                        }
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, "Partager ma séance"))
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp)
+                ) {
+                    Icon(Icons.Rounded.Share, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Partager", color = colors.textPrimary, fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = { triggerExit() },
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent
+                    )
+                ) {
+                    Text("Terminer", color = colors.onAccent, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StaggeredReveal(
+    key: Any,
+    delayMillis: Int,
+    isExiting: Boolean,
+    exitDelayMillis: Int,
+    content: @Composable () -> Unit
+) {
+    val progress = remember(key) { Animatable(0f) }
+    LaunchedEffect(key, isExiting) {
+        if (!isExiting) {
+            if (delayMillis > 0) delay(delayMillis.toLong())
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+            )
+        } else {
+            if (exitDelayMillis > 0) delay(exitDelayMillis.toLong())
+            progress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+    val p = progress.value
+    Box(
+        modifier = Modifier.graphicsLayer {
+            alpha = p
+            translationY = (1f - p) * 18.dp.toPx()
+        }
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun SummaryStatTile(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = TrackSelfThemeTokens.colors
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.card)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Black,
+            color = colors.textPrimary
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textSecondary
+        )
+    }
+}

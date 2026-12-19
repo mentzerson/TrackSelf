@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="checkin_photos" path="checkin_photos/" />
+    <cache-path name="camera_temp" path="camera_temp/" />
+    <cache-path name="shared_cards" path="shared_cards/" />
+    <cache-path name="apk_updates" path="apk_updates/" />
+</paths>

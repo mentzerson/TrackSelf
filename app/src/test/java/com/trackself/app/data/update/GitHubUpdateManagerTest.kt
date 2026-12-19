@@ -1,0 +1,92 @@
+package com.trackself.app.data.update
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GitHubUpdateManagerTest {
+
+    @Test
+    fun semVerParsesValidTagsAndStripsPrefixesAndSuffixes() {
+        assertEquals(SemVer(1, 0, 0), SemVer.parse("1.0.0"))
+        assertEquals(SemVer(1, 2, 3), SemVer.parse("v1.2.3"))
+        assertEquals(SemVer(2, 1, 0), SemVer.parse("V2.1"))
+        assertEquals(SemVer(1, 0, 0), SemVer.parse("1.0.0-debug"))
+        assertEquals(SemVer(1, 4, 2), SemVer.parse("v1.4.2+build42"))
+        assertNull(SemVer.parse(""))
+        assertNull(SemVer.parse("invalid"))
+        assertNull(SemVer.parse("1"))
+        assertNull(SemVer.parse("1.2.3.4"))
+    }
+
+    @Test
+    fun semVerComparesCandidateAgainstCurrentVersion() {
+        assertTrue(SemVer.isNewerVersion("1.0.0", "1.0.1"))
+        assertTrue(SemVer.isNewerVersion("1.0.0-debug", "v1.1.0"))
+        assertTrue(SemVer.isNewerVersion("1.9.9", "2.0.0"))
+        assertFalse(SemVer.isNewerVersion("1.0.0", "1.0.0"))
+        assertFalse(SemVer.isNewerVersion("1.0.0-debug", "v1.0.0"))
+        assertFalse(SemVer.isNewerVersion("1.2.0", "1.1.9"))
+        assertFalse(SemVer.isNewerVersion("1.0.0", "not-a-version"))
+    }
+
+    @Test
+    fun isAllowedGitHubUrlEnforcesHttpsAndGitHubHosts() {
+        assertTrue(isAllowedGitHubUrl("https://api.github.com/repos/mentzerson/TrackSelf/releases/latest"))
+        assertTrue(isAllowedGitHubUrl("https://github.com/mentzerson/TrackSelf/releases/download/v1.1.0/app-release.apk"))
+        assertTrue(isAllowedGitHubUrl("https://objects.githubusercontent.com/github-production-release-asset/123"))
+        assertTrue(isAllowedGitHubUrl("https://release-assets.githubusercontent.com/foo/bar.apk"))
+
+        assertFalse(isAllowedGitHubUrl("http://github.com/mentzerson/TrackSelf/releases"))
+        assertFalse(isAllowedGitHubUrl("https://evil.example.com/github.com/app.apk"))
+        assertFalse(isAllowedGitHubUrl("https://notgithub.com/app.apk"))
+        assertFalse(isAllowedGitHubUrl(""))
+    }
+
+    @Test
+    fun selectBestApkAssetPrefersSignedReleaseApk() {
+        val debugAsset = ReleaseApkAsset(
+            name = "app-debug.apk",
+            downloadUrl = "https://github.com/mentzerson/TrackSelf/releases/download/v1.1.0/app-debug.apk",
+            sizeBytes = 15_000_000L
+        )
+        val unsignedAsset = ReleaseApkAsset(
+            name = "app-release-unsigned.apk",
+            downloadUrl = "https://github.com/mentzerson/TrackSelf/releases/download/v1.1.0/app-release-unsigned.apk",
+            sizeBytes = 3_000_000L
+        )
+        val releaseAsset = ReleaseApkAsset(
+            name = "TrackSelf-v1.1.0-release.apk",
+            downloadUrl = "https://github.com/mentzerson/TrackSelf/releases/download/v1.1.0/TrackSelf-v1.1.0-release.apk",
+            sizeBytes = 3_100_000L
+        )
+        val nonApk = ReleaseApkAsset(
+            name = "checksums.txt",
+            downloadUrl = "https://github.com/mentzerson/TrackSelf/releases/download/v1.1.0/checksums.txt",
+            sizeBytes = 128L
+        )
+        val untrustedApk = ReleaseApkAsset(
+            name = "TrackSelf-release.apk",
+            downloadUrl = "https://evil.example.com/TrackSelf-release.apk",
+            sizeBytes = 3_100_000L
+        )
+
+        val chosen = selectBestApkAsset(listOf(debugAsset, unsignedAsset, nonApk, untrustedApk, releaseAsset))
+        assertNotNull(chosen)
+        assertEquals(releaseAsset, chosen)
+
+        assertEquals(debugAsset, selectBestApkAsset(listOf(nonApk, debugAsset)))
+        assertNull(selectBestApkAsset(listOf(nonApk, untrustedApk)))
+    }
+
+    @Test
+    fun changelogContainsInitialReleaseEntry() {
+        assertTrue(AppChangelog.entries.isNotEmpty())
+        val first = AppChangelog.entries.first()
+        assertEquals("1.0.0", first.version)
+        assertTrue(first.highlights.isNotEmpty())
+    }
+}

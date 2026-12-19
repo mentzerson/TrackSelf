@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Left outer cap (rounded vertical bar x=2..4.5, y=8.5..15.5) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3.25,8.5 L3.25,8.5 C3.94,8.5 4.5,9.06 4.5,9.75 L4.5,14.25 C4.5,14.94 3.94,15.5 3.25,15.5 C2.56,15.5 2,14.94 2,14.25 L2,9.75 C2,9.06 2.56,8.5 3.25,8.5 Z" />
+    <!-- Left weight plate (rounded vertical bar x=5.5..8.5, y=5.5..18.5) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7,5.5 L7,5.5 C7.83,5.5 8.5,6.17 8.5,7 L8.5,17 C8.5,17.83 7.83,18.5 7,18.5 C6.17,18.5 5.5,17.83 5.5,17 L5.5,7 C5.5,6.17 6.17,5.5 7,5.5 Z" />
+    <!-- Center bar (x=8.5..15.5, y=10.5..13.5) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M8.5,10.5 L15.5,10.5 L15.5,13.5 L8.5,13.5 Z" />
+    <!-- Right weight plate (rounded vertical bar x=15.5..18.5, y=5.5..18.5) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M17,5.5 L17,5.5 C17.83,5.5 18.5,6.17 18.5,7 L18.5,17 C18.5,17.83 17.83,18.5 17,18.5 C16.17,18.5 15.5,17.83 15.5,17 L15.5,7 C15.5,6.17 16.17,5.5 17,5.5 Z" />
+    <!-- Right outer cap (rounded vertical bar x=19.5..22, y=8.5..15.5) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M20.75,8.5 L20.75,8.5 C21.44,8.5 22,9.06 22,9.75 L22,14.25 C22,14.94 21.44,15.5 20.75,15.5 C20.06,15.5 19.5,14.94 19.5,14.25 L19.5,9.75 C19.5,9.06 20.06,8.5 20.75,8.5 Z" />
+</vector>
