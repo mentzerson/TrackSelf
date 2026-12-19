@@ -2,6 +2,14 @@
 
 Application Android native (**Kotlin + Jetpack Compose + Room + Health Connect**), **100 % gratuite, sans compte ni publicité**, conçue pour suivre tes entraînements et ta santé en local sur ton téléphone.
 
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/aa7bcd63-b44a-45ac-a056-d350155f6dd7" width="180" />
+  <img src="https://github.com/user-attachments/assets/843b0d22-41d7-4da5-a8b3-35646ee2ef55" width="180" />
+  <img src="https://github.com/user-attachments/assets/83bf5eaa-92d2-4132-970d-46ab816c8315" width="180" />
+  <img src="https://github.com/user-attachments/assets/c16b7ba6-9d34-4395-bacb-98d89abd5479" width="180" />
+</p>
+
+
 > **Pourquoi open source ?**  
 > TrackSelf est une application absolument **vibecodée** initialement pensée pour un **usage strictement personnel**. Après réflexion (et la demande de certaines personnes), la rendre open source (licence GPL-3.0) m'a semblé la solution la plus pertinente : si elle peut aider d'autres personnes à suivre leur progression sérieusement tout en les **débarrassant du joug des abonnements** des applications de suivi sportif (et des applications de manière générale), alors autant la partager.
 
