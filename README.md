@@ -11,7 +11,7 @@ Application Android native (**Kotlin + Jetpack Compose + Room + Health Connect**
 
 
 > **Pourquoi open source ?**  
-> TrackSelf est une application absolument **vibecodée** initialement pensée pour un **usage strictement personnel**. Après réflexion (et la demande de certaines personnes), la rendre open source (licence GPL-3.0) m'a semblé la solution la plus pertinente : si elle peut aider d'autres personnes à suivre leur progression sérieusement tout en les **débarrassant du joug des abonnements** des applications de suivi sportif (et des applications de manière générale), alors autant la partager.
+> TrackSelf est une application **vibecodée** initialement pensée pour un **usage strictement personnel**. Après réflexion (et la demande de certaines personnes), la rendre open source (licence GPL-3.0) m'a semblé la solution la plus pertinente : si elle peut aider d'autres personnes à suivre leur progression sérieusement tout en les **débarrassant du joug des abonnements** des applications de suivi sportif (et des applications de manière générale), alors autant la partager.
 
 ---
 
