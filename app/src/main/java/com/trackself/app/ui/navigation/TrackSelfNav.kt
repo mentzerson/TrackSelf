@@ -472,7 +472,8 @@ fun TrackSelfRoot(
                             }
                         },
                         initialTemplate = initialTemplate,
-                        initialPrevLogs = initialPrevLogs
+                        initialPrevLogs = initialPrevLogs,
+                        allExercises = exercises
                     )
                 }
             }

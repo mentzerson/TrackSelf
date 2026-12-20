@@ -7,6 +7,8 @@ import com.trackself.app.data.health.HealthConnectManager
 import com.trackself.app.data.prefs.UserPreferences
 import com.trackself.app.data.repository.TrackSelfRepository
 import com.trackself.app.data.update.GitHubUpdateManager
+import com.trackself.app.workout.RestTimerController
+import com.trackself.app.workout.RestTimerSoundPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,6 +45,12 @@ class TrackSelfApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this, appScope)
+        RestTimerSoundPlayer.preload(this)
+        appScope.launch {
+            container.preferences.state.collect { prefs ->
+                RestTimerController.isSoundEnabled = prefs.restTimerSoundEnabled
+            }
+        }
         appScope.launch {
             try {
                 container.repository.ensureSeeded()

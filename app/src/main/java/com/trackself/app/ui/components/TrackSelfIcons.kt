@@ -139,72 +139,6 @@ object TrackSelfIcons {
             }
         }.build().also { _Archive = it }
 
-    private var _ArrowDownward: ImageVector? = null
-    val ArrowDownward: ImageVector
-        get() = _ArrowDownward ?: ImageVector.Builder(
-            name = "TrackSelfIcons.ArrowDownward",
-            defaultWidth = 24.0.dp,
-            defaultHeight = 24.0.dp,
-            viewportWidth = 24.0f,
-            viewportHeight = 24.0f,
-            autoMirror = false
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1.0f,
-                pathFillType = PathFillType.NonZero
-            ) {
-                moveTo(11.0f, 5.0f)
-                verticalLineToRelative(11.17f)
-                lineToRelative(-4.88f, -4.88f)
-                curveToRelative(-0.39f, -0.39f, -1.03f, -0.39f, -1.42f, 0.0f)
-                curveToRelative(-0.39f, 0.39f, -0.39f, 1.02f, 0.0f, 1.41f)
-                lineToRelative(6.59f, 6.59f)
-                curveToRelative(0.39f, 0.39f, 1.02f, 0.39f, 1.41f, 0.0f)
-                lineToRelative(6.59f, -6.59f)
-                curveToRelative(0.39f, -0.39f, 0.39f, -1.02f, 0.0f, -1.41f)
-                curveToRelative(-0.39f, -0.39f, -1.02f, -0.39f, -1.41f, 0.0f)
-                lineTo(13.0f, 16.17f)
-                verticalLineTo(5.0f)
-                curveToRelative(0.0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
-                reflectiveCurveToRelative(-1.0f, 0.45f, -1.0f, 1.0f)
-                close()
-            }
-        }.build().also { _ArrowDownward = it }
-
-    private var _ArrowUpward: ImageVector? = null
-    val ArrowUpward: ImageVector
-        get() = _ArrowUpward ?: ImageVector.Builder(
-            name = "TrackSelfIcons.ArrowUpward",
-            defaultWidth = 24.0.dp,
-            defaultHeight = 24.0.dp,
-            viewportWidth = 24.0f,
-            viewportHeight = 24.0f,
-            autoMirror = false
-        ).apply {
-            path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 1.0f,
-                pathFillType = PathFillType.NonZero
-            ) {
-                moveTo(13.0f, 19.0f)
-                verticalLineTo(7.83f)
-                lineToRelative(4.88f, 4.88f)
-                curveToRelative(0.39f, 0.39f, 1.03f, 0.39f, 1.42f, 0.0f)
-                curveToRelative(0.39f, -0.39f, 0.39f, -1.02f, 0.0f, -1.41f)
-                lineToRelative(-6.59f, -6.59f)
-                curveToRelative(-0.39f, -0.39f, -1.02f, -0.39f, -1.41f, 0.0f)
-                lineToRelative(-6.6f, 6.58f)
-                curveToRelative(-0.39f, 0.39f, -0.39f, 1.02f, 0.0f, 1.41f)
-                curveToRelative(0.39f, 0.39f, 1.02f, 0.39f, 1.41f, 0.0f)
-                lineTo(11.0f, 7.83f)
-                verticalLineTo(19.0f)
-                curveToRelative(0.0f, 0.55f, 0.45f, 1.0f, 1.0f, 1.0f)
-                reflectiveCurveToRelative(1.0f, -0.45f, 1.0f, -1.0f)
-                close()
-            }
-        }.build().also { _ArrowUpward = it }
-
     private var _Assignment: ImageVector? = null
     val Assignment: ImageVector
         get() = _Assignment ?: ImageVector.Builder(
@@ -1899,5 +1833,193 @@ object TrackSelfIcons {
                 close()
             }
         }.build().also { _UploadFile = it }
+
+    private var _SwapHoriz: ImageVector? = null
+    val SwapHoriz: ImageVector
+        get() = _SwapHoriz ?: ImageVector.Builder(
+            name = "TrackSelfIcons.SwapHoriz",
+            defaultWidth = 24.0.dp,
+            defaultHeight = 24.0.dp,
+            viewportWidth = 24.0f,
+            viewportHeight = 24.0f,
+            autoMirror = false
+        ).apply {
+            path(
+                fill = SolidColor(Color.Black),
+                fillAlpha = 1.0f,
+                pathFillType = PathFillType.NonZero
+            ) {
+                moveTo(6.14f, 11.86f)
+                lineTo(3.35f, 14.65f)
+                curveToRelative(-0.2f, 0.2f, -0.2f, 0.51f, 0.0f, 0.71f)
+                lineToRelative(2.79f, 2.79f)
+                curveToRelative(0.32f, 0.31f, 0.86f, 0.09f, 0.86f, -0.36f)
+                verticalLineTo(16.0f)
+                horizontalLineToRelative(6.0f)
+                curveToRelative(0.55f, 0.0f, 1.0f, -0.45f, 1.0f, -1.0f)
+                reflectiveCurveToRelative(-0.45f, -1.0f, -1.0f, -1.0f)
+                horizontalLineTo(7.0f)
+                verticalLineToRelative(-1.79f)
+                curveToRelative(0.0f, -0.45f, -0.54f, -0.67f, -0.86f, -0.35f)
+                close()
+                moveTo(20.65f, 8.65f)
+                lineToRelative(-2.79f, -2.79f)
+                curveToRelative(-0.32f, -0.32f, -0.86f, -0.1f, -0.86f, 0.35f)
+                verticalLineTo(8.0f)
+                horizontalLineToRelative(-6.0f)
+                curveToRelative(-0.55f, 0.0f, -1.0f, 0.45f, -1.0f, 1.0f)
+                reflectiveCurveToRelative(0.45f, 1.0f, 1.0f, 1.0f)
+                horizontalLineToRelative(6.0f)
+                verticalLineToRelative(1.79f)
+                curveToRelative(0.0f, 0.45f, 0.54f, 0.67f, 0.85f, 0.35f)
+                lineToRelative(2.79f, -2.79f)
+                curveToRelative(0.2f, -0.19f, 0.2f, -0.51f, 0.01f, -0.7f)
+                close()
+            }
+        }.build().also { _SwapHoriz = it }
+
+    private var _VolumeUp: ImageVector? = null
+    val VolumeUp: ImageVector
+        get() = _VolumeUp ?: ImageVector.Builder(
+            name = "TrackSelfIcons.VolumeUp",
+            defaultWidth = 24.0.dp,
+            defaultHeight = 24.0.dp,
+            viewportWidth = 24.0f,
+            viewportHeight = 24.0f,
+            autoMirror = false
+        ).apply {
+            path(
+                fill = SolidColor(Color.Black),
+                fillAlpha = 1.0f,
+                pathFillType = PathFillType.NonZero
+            ) {
+                moveTo(3.0f, 10.0f)
+                verticalLineToRelative(4.0f)
+                curveToRelative(0.0f, 0.55f, 0.45f, 1.0f, 1.0f, 1.0f)
+                horizontalLineToRelative(3.0f)
+                lineToRelative(3.29f, 3.29f)
+                curveToRelative(0.63f, 0.63f, 1.71f, 0.18f, 1.71f, -0.71f)
+                verticalLineTo(6.41f)
+                curveToRelative(0.0f, -0.89f, -1.08f, -1.34f, -1.71f, -0.71f)
+                lineTo(7.0f, 9.0f)
+                horizontalLineTo(4.0f)
+                curveToRelative(-0.55f, 0.0f, -1.0f, 0.45f, -1.0f, 1.0f)
+                close()
+                moveTo(16.5f, 12.0f)
+                curveToRelative(0.0f, -1.77f, -1.02f, -3.29f, -2.5f, -4.03f)
+                verticalLineToRelative(8.05f)
+                curveToRelative(1.48f, -0.73f, 2.5f, -2.25f, 2.5f, -4.02f)
+                close()
+                moveTo(14.0f, 4.45f)
+                verticalLineToRelative(0.2f)
+                curveToRelative(0.0f, 0.38f, 0.25f, 0.71f, 0.6f, 0.85f)
+                curveTo(17.18f, 6.53f, 19.0f, 9.06f, 19.0f, 12.0f)
+                reflectiveCurveToRelative(-1.82f, 5.47f, -4.4f, 6.5f)
+                curveToRelative(-0.36f, 0.14f, -0.6f, 0.47f, -0.6f, 0.85f)
+                verticalLineToRelative(0.2f)
+                curveToRelative(0.0f, 0.63f, 0.63f, 1.07f, 1.21f, 0.85f)
+                curveTo(18.6f, 19.11f, 21.0f, 15.84f, 21.0f, 12.0f)
+                reflectiveCurveToRelative(-2.4f, -7.11f, -5.79f, -8.4f)
+                curveToRelative(-0.58f, -0.23f, -1.21f, 0.22f, -1.21f, 0.85f)
+                close()
+            }
+        }.build().also { _VolumeUp = it }
+
+    private var _VolumeOff: ImageVector? = null
+    val VolumeOff: ImageVector
+        get() = _VolumeOff ?: ImageVector.Builder(
+            name = "TrackSelfIcons.VolumeOff",
+            defaultWidth = 24.0.dp,
+            defaultHeight = 24.0.dp,
+            viewportWidth = 24.0f,
+            viewportHeight = 24.0f,
+            autoMirror = false
+        ).apply {
+            path(
+                fill = SolidColor(Color.Black),
+                fillAlpha = 1.0f,
+                pathFillType = PathFillType.NonZero
+            ) {
+                moveTo(3.63f, 3.63f)
+                curveToRelative(-0.39f, 0.39f, -0.39f, 1.02f, 0.0f, 1.41f)
+                lineTo(7.29f, 8.7f)
+                lineTo(7.0f, 9.0f)
+                horizontalLineTo(4.0f)
+                curveToRelative(-0.55f, 0.0f, -1.0f, 0.45f, -1.0f, 1.0f)
+                verticalLineToRelative(4.0f)
+                curveToRelative(0.0f, 0.55f, 0.45f, 1.0f, 1.0f, 1.0f)
+                horizontalLineToRelative(3.0f)
+                lineToRelative(3.29f, 3.29f)
+                curveToRelative(0.63f, 0.63f, 1.71f, 0.18f, 1.71f, -0.71f)
+                verticalLineToRelative(-4.17f)
+                lineToRelative(4.18f, 4.18f)
+                curveToRelative(-0.49f, 0.37f, -1.02f, 0.68f, -1.6f, 0.91f)
+                curveToRelative(-0.36f, 0.15f, -0.58f, 0.53f, -0.58f, 0.92f)
+                curveToRelative(0.0f, 0.72f, 0.73f, 1.18f, 1.39f, 0.91f)
+                curveToRelative(0.8f, -0.33f, 1.55f, -0.77f, 2.22f, -1.31f)
+                lineToRelative(1.34f, 1.34f)
+                curveToRelative(0.39f, 0.39f, 1.02f, 0.39f, 1.41f, 0.0f)
+                curveToRelative(0.39f, -0.39f, 0.39f, -1.02f, 0.0f, -1.41f)
+                lineTo(5.05f, 3.63f)
+                curveToRelative(-0.39f, -0.39f, -1.02f, -0.39f, -1.42f, 0.0f)
+                close()
+                moveTo(19.0f, 12.0f)
+                curveToRelative(0.0f, 0.82f, -0.15f, 1.61f, -0.41f, 2.34f)
+                lineToRelative(1.53f, 1.53f)
+                curveToRelative(0.56f, -1.17f, 0.88f, -2.48f, 0.88f, -3.87f)
+                curveToRelative(0.0f, -3.83f, -2.4f, -7.11f, -5.78f, -8.4f)
+                curveToRelative(-0.59f, -0.23f, -1.22f, 0.23f, -1.22f, 0.86f)
+                verticalLineToRelative(0.19f)
+                curveToRelative(0.0f, 0.38f, 0.25f, 0.71f, 0.61f, 0.85f)
+                curveTo(17.18f, 6.54f, 19.0f, 9.06f, 19.0f, 12.0f)
+                close()
+                moveTo(10.29f, 5.71f)
+                lineTo(10.12f, 5.88f)
+                lineTo(12.0f, 7.76f)
+                verticalLineTo(6.41f)
+                curveToRelative(0.0f, -0.89f, -1.08f, -1.33f, -1.71f, -0.7f)
+                close()
+                moveTo(16.5f, 12.0f)
+                curveToRelative(0.0f, -1.77f, -1.02f, -3.29f, -2.5f, -4.03f)
+                verticalLineToRelative(1.79f)
+                lineToRelative(2.48f, 2.48f)
+                curveToRelative(0.01f, -0.08f, 0.02f, -0.16f, 0.02f, -0.24f)
+                close()
+            }
+        }.build().also { _VolumeOff = it }
+
+    private var _DragHandle: ImageVector? = null
+    val DragHandle: ImageVector
+        get() = _DragHandle ?: ImageVector.Builder(
+            name = "TrackSelfIcons.DragHandle",
+            defaultWidth = 24.0.dp,
+            defaultHeight = 24.0.dp,
+            viewportWidth = 24.0f,
+            viewportHeight = 24.0f,
+            autoMirror = false
+        ).apply {
+            path(
+                fill = SolidColor(Color.Black),
+                fillAlpha = 1.0f,
+                pathFillType = PathFillType.NonZero
+            ) {
+                moveTo(19.0f, 9.0f)
+                horizontalLineTo(5.0f)
+                curveToRelative(-0.55f, 0.0f, -1.0f, 0.45f, -1.0f, 1.0f)
+                reflectiveCurveToRelative(0.45f, 1.0f, 1.0f, 1.0f)
+                horizontalLineToRelative(14.0f)
+                curveToRelative(0.55f, 0.0f, 1.0f, -0.45f, 1.0f, -1.0f)
+                reflectiveCurveToRelative(-0.45f, -1.0f, -1.0f, -1.0f)
+                close()
+                moveTo(5.0f, 15.0f)
+                horizontalLineToRelative(14.0f)
+                curveToRelative(0.55f, 0.0f, 1.0f, -0.45f, 1.0f, -1.0f)
+                reflectiveCurveToRelative(-0.45f, -1.0f, -1.0f, -1.0f)
+                horizontalLineTo(5.0f)
+                curveToRelative(-0.55f, 0.0f, -1.0f, 0.45f, -1.0f, 1.0f)
+                reflectiveCurveToRelative(0.45f, 1.0f, 1.0f, 1.0f)
+                close()
+            }
+        }.build().also { _DragHandle = it }
 
 }

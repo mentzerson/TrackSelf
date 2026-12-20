@@ -12,8 +12,8 @@ android {
         applicationId = "com.trackself.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
 
         buildConfigField("String", "GITHUB_REPO", "\"mentzerson/TrackSelf\"")
 
@@ -45,6 +45,7 @@ android {
             signingConfig = signingConfigs.findByName("release")
         }
         debug {
+            applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
     }

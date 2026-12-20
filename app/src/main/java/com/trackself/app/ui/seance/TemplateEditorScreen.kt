@@ -20,6 +20,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -73,7 +75,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -155,6 +160,10 @@ fun TemplateEditorScreen(
     var isLoaded by remember(templateId) { mutableStateOf(templateId == null || templateId <= 0L) }
     var isSaving by remember { mutableStateOf(false) }
 
+    val lazyListState = rememberLazyListState()
+    val haptic = LocalHapticFeedback.current
+    var showReorderDialog by remember { mutableStateOf(false) }
+
     fun allocateDraftKey(): Long = nextDraftKey++
 
     BackHandler(enabled = activeKeypadTarget != null) {
@@ -206,7 +215,8 @@ fun TemplateEditorScreen(
         }
     }
 
-    Scaffold(
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
         containerColor = colors.background,
         bottomBar = {
             Column(
@@ -400,9 +410,34 @@ fun TemplateEditorScreen(
         }
     ) { innerPadding ->
         LazyColumn(
+            state = lazyListState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .pointerInput(Unit) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { startOffset ->
+                            val layoutInfo = lazyListState.layoutInfo
+                            val adjustedY = startOffset.y - layoutInfo.beforeContentPadding
+                            val hitItem = layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                                adjustedY >= item.offset && adjustedY <= item.offset + item.size
+                            }
+                            val hitKey = hitItem?.key as? String ?: return@detectDragGesturesAfterLongPress
+                            val canReorder = (hitKey.startsWith("strength_") && strengthDrafts.size > 1) ||
+                                (hitKey.startsWith("cardio_") && cardioDrafts.size > 1)
+                            if (canReorder) {
+                                activeKeypadTarget = null
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showReorderDialog = true
+                            }
+                        },
+                        onDrag = { _, _ -> },
+                        onDragEnd = {},
+                        onDragCancel = {}
+                    )
+                },
             contentPadding = PaddingValues(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -480,7 +515,42 @@ fun TemplateEditorScreen(
             // --- SECTION 1: EXERCICES DE MUSCULATION ---
             item {
                 Spacer(Modifier.height(4.dp))
-                SectionLabel("EXERCICES (${strengthDrafts.size})")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionLabel("EXERCICES (${strengthDrafts.size})")
+                    if (strengthDrafts.size > 1) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(colors.cardElevated)
+                                .clickable {
+                                    activeKeypadTarget = null
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    showReorderDialog = true
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = TrackSelfIcons.SwapVert,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Réorganiser",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
+                }
             }
 
             itemsIndexed(
@@ -500,6 +570,8 @@ fun TemplateEditorScreen(
                         .animateContentSize(
                             animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
                         ),
+                    borderColor = colors.border,
+                    borderWidth = 1.dp,
                     contentPadding = PaddingValues(15.dp)
                 ) {
                     Row(
@@ -534,36 +606,6 @@ fun TemplateEditorScreen(
                             )
                         }
 
-                        if (index > 0) {
-                            IconButton(
-                                onClick = {
-                                    activeKeypadTarget = null
-                                    val liveIdx = strengthDrafts.indexOfFirst { it.localKey == draft.localKey }
-                                    if (liveIdx > 0 && liveIdx in strengthDrafts.indices) {
-                                        val moved = strengthDrafts.removeAt(liveIdx)
-                                        strengthDrafts.add(liveIdx - 1, moved)
-                                    }
-                                },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(TrackSelfIcons.ArrowUpward, null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                        if (index < strengthDrafts.lastIndex) {
-                            IconButton(
-                                onClick = {
-                                    activeKeypadTarget = null
-                                    val liveIdx = strengthDrafts.indexOfFirst { it.localKey == draft.localKey }
-                                    if (liveIdx in strengthDrafts.indices && liveIdx < strengthDrafts.lastIndex) {
-                                        val moved = strengthDrafts.removeAt(liveIdx)
-                                        strengthDrafts.add(liveIdx + 1, moved)
-                                    }
-                                },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(TrackSelfIcons.ArrowDownward, null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
-                            }
-                        }
                         IconButton(
                             onClick = {
                                 activeKeypadTarget = null
@@ -833,7 +875,42 @@ fun TemplateEditorScreen(
             // --- SECTION 2: CARDIO (SÉPARÉE) ---
             item {
                 Spacer(Modifier.height(8.dp))
-                SectionLabel("CARDIO (${cardioDrafts.size})")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionLabel("CARDIO (${cardioDrafts.size})")
+                    if (cardioDrafts.size > 1) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(colors.cardElevated)
+                                .clickable {
+                                    activeKeypadTarget = null
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    showReorderDialog = true
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = TrackSelfIcons.SwapVert,
+                                contentDescription = null,
+                                tint = colors.emerald,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Réorganiser",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
+                }
             }
 
             itemsIndexed(
@@ -854,6 +931,7 @@ fun TemplateEditorScreen(
                             animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
                         ),
                     borderColor = colors.emerald.copy(alpha = 0.35f),
+                    borderWidth = 1.dp,
                     contentPadding = PaddingValues(15.dp)
                 ) {
                     Row(
@@ -1015,6 +1093,44 @@ fun TemplateEditorScreen(
                 }
             }
         }
+        }
+
+        ExerciseReorderOverlay(
+            visible = showReorderDialog,
+            strengthItems = strengthDrafts.map { draft ->
+                val seriesLabel = if (draft.targetSets > 1) "${draft.targetSets} séries" else "1 série"
+                ReorderableExerciseItem(
+                    key = draft.localKey,
+                    name = draft.exerciseName,
+                    isCardio = false,
+                    badge = seriesLabel
+                )
+            },
+            cardioItems = cardioDrafts.map { draft ->
+                ReorderableExerciseItem(
+                    key = draft.localKey,
+                    name = draft.exerciseName,
+                    isCardio = true,
+                    badge = draft.targetRepRange.ifBlank { "15 min" }
+                )
+            },
+            onDismiss = { showReorderDialog = false },
+            onConfirm = { orderedStrengthKeys, orderedCardioKeys ->
+                val strengthByKey = strengthDrafts.associateBy { it.localKey }
+                val cardioByKey = cardioDrafts.associateBy { it.localKey }
+                val newStrength = orderedStrengthKeys.mapNotNull { key -> strengthByKey[key] }
+                val newCardio = orderedCardioKeys.mapNotNull { key -> cardioByKey[key] }
+                if (newStrength.size == strengthDrafts.size) {
+                    strengthDrafts.clear()
+                    strengthDrafts.addAll(newStrength)
+                }
+                if (newCardio.size == cardioDrafts.size) {
+                    cardioDrafts.clear()
+                    cardioDrafts.addAll(newCardio)
+                }
+                showReorderDialog = false
+            }
+        )
     }
 
     // Picker for STRENGTH exercises (excludes Cardio)

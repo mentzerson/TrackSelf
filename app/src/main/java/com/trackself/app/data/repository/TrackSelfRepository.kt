@@ -184,6 +184,35 @@ class TrackSelfRepository(
         }
     }
 
+    suspend fun updateTemplateStructure(
+        templateId: Long,
+        exercises: List<TemplateExerciseDraft>
+    ) {
+        if (templateId <= 0L) return
+        db.withTransaction {
+            templateDao.clearTemplateExercises(templateId)
+            val links = exercises.mapIndexed { idx, draft ->
+                val clampedSets = if (draft.isCardio) 1 else draft.targetSets.coerceIn(1, 15)
+                val resolvedRepRange = if (!draft.isCardio && draft.perSetReps.isNotEmpty()) {
+                    serializePerSetReps(draft.perSetReps, clampedSets)
+                } else {
+                    draft.targetRepRange.ifBlank { if (draft.isCardio) "15 min" else "8-12" }
+                }
+                TemplateExerciseEntity(
+                    templateId = templateId,
+                    exerciseId = draft.exerciseId,
+                    sortOrder = idx,
+                    targetSets = clampedSets,
+                    targetRepRange = resolvedRepRange,
+                    restSeconds = if (draft.isCardio) 0 else draft.restSeconds.coerceIn(0, 600)
+                )
+            }
+            if (links.isNotEmpty()) {
+                templateDao.insertTemplateExercises(links)
+            }
+        }
+    }
+
     suspend fun updateTemplateExerciseRestSeconds(linkId: Long, restSeconds: Int) {
         if (linkId > 0L) {
             templateDao.updateTemplateExerciseRestSeconds(linkId, restSeconds.coerceIn(0, 600))

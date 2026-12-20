@@ -46,6 +46,9 @@ object RestTimerController {
     @Volatile
     var isAppInForeground: Boolean = true
 
+    @Volatile
+    var isSoundEnabled: Boolean = true
+
     private var tickerJob: Job? = null
 
     fun start(
@@ -161,6 +164,9 @@ object RestTimerController {
                     }
                     RestTimerNotificationHelper.cancelActive(appContext)
                     vibrateShort(appContext)
+                    if (isSoundEnabled) {
+                        RestTimerSoundPlayer.play(appContext)
+                    }
                     if (!isAppInForeground) {
                         RestTimerNotificationHelper.showFinishedNotification(appContext, finishedExercise)
                     }

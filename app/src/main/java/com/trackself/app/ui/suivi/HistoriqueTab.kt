@@ -1,10 +1,17 @@
 package com.trackself.app.ui.suivi
 
 import com.trackself.app.ui.components.TrackSelfIcons
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +69,25 @@ private sealed interface HistoryFilter {
     data class Archived(val templateId: Long? = null) : HistoryFilter
 }
 
+private fun filterSessions(
+    sessions: List<WorkoutSessionWithSets>,
+    filter: HistoryFilter,
+    archivedTemplateIds: Set<Long>
+): List<WorkoutSessionWithSets> = when (filter) {
+    HistoryFilter.All -> sessions
+    is HistoryFilter.ActiveTemplate -> sessions.filter {
+        it.session.templateId == filter.templateId ||
+            (it.session.templateId == null && it.session.templateName.equals(filter.templateName, ignoreCase = true))
+    }
+    is HistoryFilter.Archived -> {
+        if (filter.templateId == null) {
+            sessions.filter { it.session.templateId != null && it.session.templateId in archivedTemplateIds }
+        } else {
+            sessions.filter { it.session.templateId == filter.templateId }
+        }
+    }
+}
+
 @Composable
 fun HistoriqueTab(
     templates: List<WorkoutTemplateWithExercises>,
@@ -88,8 +114,10 @@ fun HistoriqueTab(
     LaunchedEffect(activeTemplates, archivedTemplates) {
         when (val filter = selectedFilter) {
             is HistoryFilter.ActiveTemplate -> {
-                if (activeTemplates.none { it.id == filter.templateId }) {
-                    selectedFilter = HistoryFilter.All
+                val match = activeTemplates.firstOrNull { it.id == filter.templateId }
+                when {
+                    match == null -> selectedFilter = HistoryFilter.All
+                    match.name != filter.templateName -> selectedFilter = HistoryFilter.ActiveTemplate(match.id, match.name)
                 }
             }
             is HistoryFilter.Archived -> {
@@ -101,202 +129,245 @@ fun HistoriqueTab(
         }
     }
 
-    val filteredSessions = remember(sessions, selectedFilter, archivedTemplateIds) {
-        when (val filter = selectedFilter) {
-            HistoryFilter.All -> sessions
-            is HistoryFilter.ActiveTemplate -> sessions.filter {
-                it.session.templateId == filter.templateId ||
-                    (it.session.templateId == null && it.session.templateName.equals(filter.templateName, ignoreCase = true))
+    fun filterIndex(filter: HistoryFilter): Int = when (filter) {
+        HistoryFilter.All -> 0
+        is HistoryFilter.ActiveTemplate -> {
+            val idx = activeTemplates.indexOfFirst { it.id == filter.templateId }
+            if (idx >= 0) idx + 1 else 0
+        }
+        is HistoryFilter.Archived -> {
+            val base = activeTemplates.size + 1
+            val subIdx = if (filter.templateId == null) {
+                0
+            } else {
+                archivedTemplates.indexOfFirst { it.id == filter.templateId }.let { if (it >= 0) it + 1 else 0 }
             }
-            is HistoryFilter.Archived -> {
-                if (filter.templateId == null) {
-                    sessions.filter { it.session.templateId != null && it.session.templateId in archivedTemplateIds }
-                } else {
-                    sessions.filter { it.session.templateId == filter.templateId }
-                }
-            }
+            base + subIdx
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
+    fun selectFilter(next: HistoryFilter) {
+        if (next != selectedFilter) {
+            expandedId = null
+            selectedFilter = next
+        }
+    }
+
+    val filteredCount = remember(sessions, selectedFilter, archivedTemplateIds) {
+        filterSessions(sessions, selectedFilter, archivedTemplateIds).size
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 18.dp, top = 4.dp)
+        ) {
             ScreenTitleHeader(
                 title = "HISTORIQUE",
-                subtitle = "${filteredSessions.size} séance${if (filteredSessions.size > 1) "s" else ""} terminée${if (filteredSessions.size > 1) "s" else ""}"
+                subtitle = "$filteredCount séance${if (filteredCount > 1) "s" else ""} terminée${if (filteredCount > 1) "s" else ""}"
             )
-        }
 
-        item {
-            Column {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item(key = "filter_all") {
-                        PillFilterChip(
-                            label = "Tout",
-                            selected = selectedFilter == HistoryFilter.All,
-                            onClick = { selectedFilter = HistoryFilter.All }
-                        )
-                    }
-                    items(activeTemplates, key = { "active_${it.id}" }) { template ->
-                        PillFilterChip(
-                            label = template.name,
-                            selected = (selectedFilter as? HistoryFilter.ActiveTemplate)?.templateId == template.id,
-                            onClick = { selectedFilter = HistoryFilter.ActiveTemplate(template.id, template.name) }
-                        )
-                    }
-                    item(key = "filter_archived") {
-                        PillFilterChip(
-                            label = if (archivedTemplates.isEmpty()) "Archivées" else "Archivées (${archivedTemplates.size})",
-                            selected = selectedFilter is HistoryFilter.Archived,
-                            onClick = { selectedFilter = HistoryFilter.Archived(null) }
-                        )
-                    }
-                }
+            Spacer(Modifier.height(12.dp))
 
-                AnimatedVisibility(visible = selectedFilter is HistoryFilter.Archived && archivedTemplates.size > 1) {
-                    LazyRow(
-                        modifier = Modifier.padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        item(key = "archived_all") {
-                            PillFilterChip(
-                                label = "Toutes",
-                                selected = (selectedFilter as? HistoryFilter.Archived)?.templateId == null,
-                                onClick = { selectedFilter = HistoryFilter.Archived(null) }
-                            )
-                        }
-                        items(archivedTemplates, key = { "archived_${it.id}" }) { template ->
-                            PillFilterChip(
-                                label = template.name,
-                                selected = (selectedFilter as? HistoryFilter.Archived)?.templateId == template.id,
-                                onClick = { selectedFilter = HistoryFilter.Archived(template.id) }
-                            )
-                        }
-                    }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "filter_all") {
+                    PillFilterChip(
+                        label = "Tout",
+                        selected = selectedFilter == HistoryFilter.All,
+                        onClick = { selectFilter(HistoryFilter.All) }
+                    )
                 }
-            }
-        }
-
-        if (filteredSessions.isEmpty()) {
-            item {
-                val emptyMessage = when {
-                    sessions.isEmpty() -> "Aucune séance enregistrée pour l'instant. Lance une séance depuis l'onglet Séance !"
-                    selectedFilter is HistoryFilter.Archived && archivedTemplates.isEmpty() -> "Aucune séance archivée pour l'instant."
-                    selectedFilter is HistoryFilter.Archived -> "Aucune séance enregistrée pour ce modèle archivé."
-                    else -> "Aucune séance enregistrée pour cette séance."
+                items(activeTemplates, key = { "active_${it.id}" }) { template ->
+                    PillFilterChip(
+                        label = template.name,
+                        selected = (selectedFilter as? HistoryFilter.ActiveTemplate)?.templateId == template.id,
+                        onClick = { selectFilter(HistoryFilter.ActiveTemplate(template.id, template.name)) }
+                    )
                 }
-                TrackSelfCard(contentPadding = PaddingValues(24.dp)) {
-                    Text(
-                        text = emptyMessage,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary
+                item(key = "filter_archived") {
+                    PillFilterChip(
+                        label = if (archivedTemplates.isEmpty()) "Archivées" else "Archivées (${archivedTemplates.size})",
+                        selected = selectedFilter is HistoryFilter.Archived,
+                        onClick = { selectFilter(HistoryFilter.Archived(null)) }
                     )
                 }
             }
-        } else {
-            items(filteredSessions, key = { it.session.id }) { item ->
-                val s = item.session
-                val isArchivedSession = s.templateId != null && s.templateId in archivedTemplateIds
-                val isExpanded = expandedId == s.id
-                val tonnage = remember(s.totalVolumeKg) { FormatUtils.tonnageComparison(s.totalVolumeKg) }
 
-                val chevronRotation by animateFloatAsState(
-                    targetValue = if (isExpanded) 180f else 0f,
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                    label = "historyChevronRotation_${s.id}"
-                )
-
-                TrackSelfCard(
-                    contentPadding = PaddingValues(16.dp),
-                    onClick = { expandedId = if (isExpanded) null else s.id }
+            AnimatedVisibility(visible = selectedFilter is HistoryFilter.Archived && archivedTemplates.size > 1) {
+                LazyRow(
+                    modifier = Modifier.padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.accentSoft),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(TrackSelfIcons.FitnessCenter, null, tint = colors.accent, modifier = Modifier.size(20.dp))
-                        }
-
-                        Spacer(Modifier.width(12.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = s.templateName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = colors.textPrimary
-                                )
-                                if (isArchivedSession) {
-                                    Text(
-                                        text = " · Archivée",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.textMuted
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "${FormatUtils.formatFullDateFromMillis(s.finishedAt)} · ${FormatUtils.formatDurationShort(s.durationSeconds)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary
-                            )
-                            Text(
-                                text = "${tonnage.formattedTonnage} · ${s.totalSets} séries · ${s.exerciseCount} exos",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.emerald
-                            )
-                        }
-
-                        IconButton(onClick = { onOpenSummary(s.id) }) {
-                            Icon(TrackSelfIcons.EmojiEvents, "Voir le récap", tint = colors.emerald, modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(onClick = { deleteCandidate = s }) {
-                            Icon(Icons.Rounded.Delete, "Supprimer", tint = colors.textMuted, modifier = Modifier.size(19.dp))
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = if (isExpanded) "Réduire la séance" else "Dérouler la séance",
-                            tint = colors.textSecondary,
-                            modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+                    item(key = "archived_all") {
+                        PillFilterChip(
+                            label = "Toutes",
+                            selected = (selectedFilter as? HistoryFilter.Archived)?.templateId == null,
+                            onClick = { selectFilter(HistoryFilter.Archived(null)) }
                         )
                     }
+                    items(archivedTemplates, key = { "archived_${it.id}" }) { template ->
+                        PillFilterChip(
+                            label = template.name,
+                            selected = (selectedFilter as? HistoryFilter.Archived)?.templateId == template.id,
+                            onClick = { selectFilter(HistoryFilter.Archived(template.id)) }
+                        )
+                    }
+                }
+            }
 
-                    AnimatedVisibility(visible = isExpanded) {
-                        Column(
-                            modifier = Modifier.padding(top = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+            Spacer(Modifier.height(12.dp))
+        }
+
+        AnimatedContent(
+            targetState = selectedFilter,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            transitionSpec = {
+                val direction = if (filterIndex(targetState) >= filterIndex(initialState)) 1 else -1
+                val enter = fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        initialOffsetX = { width -> direction * (width / 10) }
+                    )
+                val exit = fadeOut(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)) +
+                    slideOutHorizontally(
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        targetOffsetX = { width -> -direction * (width / 12) }
+                    )
+                (enter togetherWith exit) using SizeTransform(clip = true)
+            },
+            label = "historyTemplateTransition"
+        ) { activeFilter ->
+            val sessionsForFilter = remember(sessions, activeFilter, archivedTemplateIds) {
+                filterSessions(sessions, activeFilter, archivedTemplateIds)
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 100.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (sessionsForFilter.isEmpty()) {
+                    item {
+                        val emptyMessage = when {
+                            sessions.isEmpty() -> "Aucune séance enregistrée pour l'instant. Lance une séance depuis l'onglet Séance !"
+                            activeFilter is HistoryFilter.Archived && archivedTemplates.isEmpty() -> "Aucune séance archivée pour l'instant."
+                            activeFilter is HistoryFilter.Archived -> "Aucune séance enregistrée pour ce modèle archivé."
+                            else -> "Aucune séance enregistrée pour cette séance."
+                        }
+                        TrackSelfCard(contentPadding = PaddingValues(24.dp)) {
+                            Text(
+                                text = emptyMessage,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
+                } else {
+                    items(sessionsForFilter, key = { it.session.id }) { item ->
+                        val s = item.session
+                        val isArchivedSession = s.templateId != null && s.templateId in archivedTemplateIds
+                        val isExpanded = expandedId == s.id
+                        val tonnage = remember(s.totalVolumeKg) { FormatUtils.tonnageComparison(s.totalVolumeKg) }
+
+                        val chevronRotation by animateFloatAsState(
+                            targetValue = if (isExpanded) 180f else 0f,
+                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                            label = "historyChevronRotation_${s.id}"
+                        )
+
+                        TrackSelfCard(
+                            contentPadding = PaddingValues(16.dp),
+                            onClick = { expandedId = if (isExpanded) null else s.id }
                         ) {
-                            HorizontalDivider(color = colors.border)
-                            val groupedFormatted = remember(item.sets) {
-                                item.sets
-                                    .groupBy { it.exerciseName }
-                                    .map { (exName, exSets) ->
-                                        exName to exSets.sortedBy { it.setNumber }.joinToString("  ·  ") {
-                                            "${FormatUtils.formatWeight(it.weightKg)} kg × ${it.reps}"
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(colors.accentSoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(TrackSelfIcons.FitnessCenter, null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                                }
+
+                                Spacer(Modifier.width(12.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = s.templateName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = colors.textPrimary
+                                        )
+                                        if (isArchivedSession) {
+                                            Text(
+                                                text = " · Archivée",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.textMuted
+                                            )
                                         }
                                     }
-                            }
-                            groupedFormatted.forEach { (exName, formattedSets) ->
-                                Column {
                                     Text(
-                                        text = exName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = colors.textPrimary
-                                    )
-                                    Text(
-                                        text = formattedSets,
+                                        text = "${FormatUtils.formatFullDateFromMillis(s.finishedAt)} · ${FormatUtils.formatDurationShort(s.durationSeconds)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.textSecondary
                                     )
+                                    Text(
+                                        text = "${tonnage.formattedTonnage} · ${s.totalSets} séries · ${s.exerciseCount} exos",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.emerald
+                                    )
+                                }
+
+                                IconButton(onClick = { onOpenSummary(s.id) }) {
+                                    Icon(TrackSelfIcons.EmojiEvents, "Voir le récap", tint = colors.emerald, modifier = Modifier.size(20.dp))
+                                }
+                                IconButton(onClick = { deleteCandidate = s }) {
+                                    Icon(Icons.Rounded.Delete, "Supprimer", tint = colors.textMuted, modifier = Modifier.size(19.dp))
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = if (isExpanded) "Réduire la séance" else "Dérouler la séance",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+                                )
+                            }
+
+                            AnimatedVisibility(visible = isExpanded) {
+                                Column(
+                                    modifier = Modifier.padding(top = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    HorizontalDivider(color = colors.border)
+                                    val groupedFormatted = remember(item.sets) {
+                                        item.sets
+                                            .groupBy { it.exerciseName }
+                                            .map { (exName, exSets) ->
+                                                exName to exSets.sortedBy { it.setNumber }.joinToString("  ·  ") {
+                                                    "${FormatUtils.formatWeight(it.weightKg)} kg × ${it.reps}"
+                                                }
+                                            }
+                                    }
+                                    groupedFormatted.forEach { (exName, formattedSets) ->
+                                        Column {
+                                            Text(
+                                                text = exName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = colors.textPrimary
+                                            )
+                                            Text(
+                                                text = formattedSets,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.textSecondary
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -322,6 +393,9 @@ fun HistoriqueTab(
                     onClick = {
                         scope.launch {
                             repository.deleteSession(target)
+                            if (expandedId == target.id) {
+                                expandedId = null
+                            }
                             deleteCandidate = null
                         }
                     }

@@ -215,6 +215,7 @@ object RestTimerNotificationHelper {
                 .setContentTitle("Repos terminé !")
                 .setContentText(text)
                 .setAutoCancel(true)
+                .setSilent(true)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)

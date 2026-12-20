@@ -10,6 +10,18 @@ data class ChangelogEntry(
 object AppChangelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.0.1",
+            date = "20 décembre 2026",
+            title = "Correctifs UX & confort en séance",
+            highlights = listOf(
+                "Remplacement d'un exercice en cours de séance sans modifier le modèle sauvegardé.",
+                "Léger son discret en fin de temps de repos (option activable dans Profil, sans couper ta musique).",
+                "Suppression rapide d'un exercice à 0/0 séries via une croix directement sur sa carte.",
+                "Réorganisation fluide par appui long lors de la création et de l'édition d'une séance.",
+                "Animation de transition directionnelle entre les templates dans l'historique."
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.0",
             date = "19 décembre 2026",
             title = "Lancement de TrackSelf 1.0",

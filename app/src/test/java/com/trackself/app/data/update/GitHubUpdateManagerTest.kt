@@ -25,6 +25,11 @@ class GitHubUpdateManagerTest {
     @Test
     fun semVerComparesCandidateAgainstCurrentVersion() {
         assertTrue(SemVer.isNewerVersion("1.0.0", "1.0.1"))
+        assertTrue(SemVer.isNewerVersion("1.0.0", "v1.0.1"))
+        assertFalse(SemVer.isNewerVersion("1.0.1", "v1.0.1"))
+        assertFalse(SemVer.isNewerVersion("1.0.1-debug", "v1.0.1"))
+        assertTrue(SemVer.isNewerVersion("1.0.1", "1.0.2"))
+        assertTrue(SemVer.isNewerVersion("1.0.1", "v1.1.0"))
         assertTrue(SemVer.isNewerVersion("1.0.0-debug", "v1.1.0"))
         assertTrue(SemVer.isNewerVersion("1.9.9", "2.0.0"))
         assertFalse(SemVer.isNewerVersion("1.0.0", "1.0.0"))
@@ -86,7 +91,8 @@ class GitHubUpdateManagerTest {
     fun changelogContainsInitialReleaseEntry() {
         assertTrue(AppChangelog.entries.isNotEmpty())
         val first = AppChangelog.entries.first()
-        assertEquals("1.0.0", first.version)
+        assertEquals("1.0.1", first.version)
         assertTrue(first.highlights.isNotEmpty())
+        assertTrue(AppChangelog.entries.any { it.version == "1.0.0" })
     }
 }

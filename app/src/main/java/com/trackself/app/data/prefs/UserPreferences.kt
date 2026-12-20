@@ -24,7 +24,8 @@ data class UserPrefsState(
     val stepGoal: Int = 10_000,
     val sleepGoalMinutes: Int = 480, // 8h00
     val targetWeightKg: Double? = null,
-    val stepsImportPromptDismissed: Boolean = false
+    val stepsImportPromptDismissed: Boolean = false,
+    val restTimerSoundEnabled: Boolean = true
 )
 
 class UserPreferences(private val context: Context) {
@@ -37,6 +38,7 @@ class UserPreferences(private val context: Context) {
         val SLEEP_GOAL_MINUTES = intPreferencesKey("sleep_goal_minutes")
         val TARGET_WEIGHT_KG = doublePreferencesKey("target_weight_kg")
         val STEPS_IMPORT_PROMPT_DISMISSED = booleanPreferencesKey("steps_import_prompt_dismissed")
+        val REST_TIMER_SOUND_ENABLED = booleanPreferencesKey("rest_timer_sound_enabled")
         val LAST_UPDATE_CHECK_AT = longPreferencesKey("last_update_check_at")
         val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag")
     }
@@ -49,7 +51,8 @@ class UserPreferences(private val context: Context) {
             stepGoal = prefs[Keys.STEP_GOAL] ?: 10_000,
             sleepGoalMinutes = prefs[Keys.SLEEP_GOAL_MINUTES] ?: 480,
             targetWeightKg = prefs[Keys.TARGET_WEIGHT_KG],
-            stepsImportPromptDismissed = prefs[Keys.STEPS_IMPORT_PROMPT_DISMISSED] ?: false
+            stepsImportPromptDismissed = prefs[Keys.STEPS_IMPORT_PROMPT_DISMISSED] ?: false,
+            restTimerSoundEnabled = prefs[Keys.REST_TIMER_SOUND_ENABLED] ?: true
         )
     }
 
@@ -85,6 +88,10 @@ class UserPreferences(private val context: Context) {
 
     suspend fun setStepsImportPromptDismissed(dismissed: Boolean) {
         context.dataStore.edit { it[Keys.STEPS_IMPORT_PROMPT_DISMISSED] = dismissed }
+    }
+
+    suspend fun setRestTimerSoundEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.REST_TIMER_SOUND_ENABLED] = enabled }
     }
 
     suspend fun getLastUpdateCheckAt(): Long {

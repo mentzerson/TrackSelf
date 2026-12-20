@@ -57,6 +57,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -78,6 +80,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.trackself.app.BuildConfig
 import com.trackself.app.data.backup.BackupManager
@@ -101,6 +104,8 @@ import com.trackself.app.ui.suivi.SamsungHealthImportLauncherDialog
 import com.trackself.app.ui.theme.AppColorPalette
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
 import com.trackself.app.util.FormatUtils
+import com.trackself.app.workout.RestTimerController
+import com.trackself.app.workout.RestTimerSoundPlayer
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import java.time.DayOfWeek
@@ -333,6 +338,95 @@ fun ProfilScreen(
                             (prefs.targetWeightKg?.let { " · Cible ${FormatUtils.formatWeight(it)} kg" } ?: ""),
                         onClick = { showGoalsDialog = true }
                     )
+                }
+            }
+        }
+
+        // SÉANCE
+        item {
+            Column {
+                SectionLabel("SÉANCE")
+                TrackSelfCard(
+                    onClick = {
+                        val next = !prefs.restTimerSoundEnabled
+                        RestTimerController.isSoundEnabled = next
+                        scope.launch { preferences.setRestTimerSoundEnabled(next) }
+                        if (next) {
+                            RestTimerSoundPlayer.play(context)
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(if (prefs.restTimerSoundEnabled) colors.accentSoft else colors.cardElevated),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (prefs.restTimerSoundEnabled) TrackSelfIcons.VolumeUp else TrackSelfIcons.VolumeOff,
+                                contentDescription = null,
+                                tint = if (prefs.restTimerSoundEnabled) colors.accent else colors.textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Son de fin de repos",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Carillon discret (volume média)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(colors.accentSoft)
+                                .clickable { RestTimerSoundPlayer.play(context) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = TrackSelfIcons.VolumeUp,
+                                contentDescription = "Tester le son",
+                                tint = colors.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = prefs.restTimerSoundEnabled,
+                            onCheckedChange = { next ->
+                                RestTimerController.isSoundEnabled = next
+                                scope.launch { preferences.setRestTimerSoundEnabled(next) }
+                                if (next) {
+                                    RestTimerSoundPlayer.play(context)
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = colors.onAccent,
+                                checkedTrackColor = colors.accent,
+                                uncheckedThumbColor = colors.textMuted,
+                                uncheckedTrackColor = colors.cardElevated,
+                                uncheckedBorderColor = colors.border
+                            )
+                        )
+                    }
                 }
             }
         }

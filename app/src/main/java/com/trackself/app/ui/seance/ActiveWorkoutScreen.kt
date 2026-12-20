@@ -38,7 +38,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +54,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -66,6 +67,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -78,6 +80,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -89,7 +93,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -113,7 +116,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -130,10 +132,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.trackself.app.data.db.ExerciseEntity
+import com.trackself.app.data.db.ExerciseSeedData
 import com.trackself.app.data.db.TemplateExerciseWithDetail
 import com.trackself.app.data.db.WorkoutSetLogEntity
 import com.trackself.app.data.db.WorkoutTemplateWithExercises
+import com.trackself.app.data.repository.TemplateExerciseDraft
 import com.trackself.app.data.repository.TrackSelfRepository
+import com.trackself.app.ui.components.PillFilterChip
 import com.trackself.app.ui.components.TrackSelfCard
 import com.trackself.app.ui.components.TrackSelfNumericKeypadOverlay
 import com.trackself.app.ui.components.applyNumericKeypadBackspace
@@ -305,11 +311,56 @@ data class ActiveExerciseBlock(
     val exerciseName: String,
     val muscleGroup: String,
     val isCardio: Boolean = false,
+    val targetRepRange: String = "8-12",
     val targetCardioLabel: String = "",
     val restSeconds: Int,
     val note: String,
-    val sets: List<ActiveSetRow>
+    val sets: List<ActiveSetRow>,
+    val isReplaced: Boolean = false
 )
+
+internal data class InitialTemplateItemSnapshot(
+    val templateExerciseId: Long,
+    val exerciseId: Long
+)
+
+internal data class TemplateStructureChanges(
+    val removedCount: Int,
+    val replacedCount: Int,
+    val orderChanged: Boolean
+) {
+    val hasChanged: Boolean
+        get() = removedCount > 0 || replacedCount > 0 || orderChanged
+}
+
+internal fun computeTemplateStructureChanges(
+    templateId: Long,
+    initialSnapshot: List<InitialTemplateItemSnapshot>,
+    currentBlocks: List<ActiveExerciseBlock>
+): TemplateStructureChanges {
+    if (templateId <= 0L || initialSnapshot.isEmpty()) {
+        return TemplateStructureChanges(removedCount = 0, replacedCount = 0, orderChanged = false)
+    }
+    val initialByLinkId = initialSnapshot.associateBy { it.templateExerciseId }
+    val currentLinkIds = currentBlocks.map { it.templateExerciseId }.toSet()
+    val removedCount = initialSnapshot.count { it.templateExerciseId !in currentLinkIds }
+    val replacedCount = currentBlocks.count { block ->
+        val orig = initialByLinkId[block.templateExerciseId]
+        orig != null && orig.exerciseId != block.exerciseId
+    }
+    val remainingInitialIds = initialSnapshot
+        .map { it.templateExerciseId }
+        .filter { it in currentLinkIds }
+    val currentOriginalIds = currentBlocks
+        .map { it.templateExerciseId }
+        .filter { it in initialByLinkId }
+    val orderChanged = remainingInitialIds.size > 1 && currentOriginalIds != remainingInitialIds
+    return TemplateStructureChanges(
+        removedCount = removedCount,
+        replacedCount = replacedCount,
+        orderChanged = orderChanged
+    )
+}
 
 /**
  * Active workout logger matching Screenshot 101730:
@@ -363,6 +414,7 @@ private fun buildActiveBlocks(
         exerciseName = item.exercise.name,
         muscleGroup = item.exercise.muscleGroup,
         isCardio = item.exercise.isCardio,
+        targetRepRange = item.link.targetRepRange,
         targetCardioLabel = item.link.targetRepRange,
         restSeconds = item.link.restSeconds,
         note = item.exercise.lastNote,
@@ -383,7 +435,7 @@ internal class ActiveWorkoutViewModel : ViewModel() {
     var startedAt: Long = System.currentTimeMillis()
         private set
     val blocks = mutableStateListOf<ActiveExerciseBlock>()
-    var initialOrder by mutableStateOf<List<Long>>(emptyList())
+    var initialSnapshot by mutableStateOf<List<InitialTemplateItemSnapshot>>(emptyList())
     val dirtyNotes = mutableMapOf<Long, String>()
     var isSaving by mutableStateOf(false)
     var hasExitedWorkout by mutableStateOf(false)
@@ -404,7 +456,7 @@ internal class ActiveWorkoutViewModel : ViewModel() {
         if (sortedItems.isNotEmpty()) {
             blocks.addAll(buildActiveBlocks(sortedItems, initialPrevLogs.orEmpty()))
         }
-        initialOrder = blocks.map { it.templateExerciseId }
+        initialSnapshot = blocks.map { InitialTemplateItemSnapshot(it.templateExerciseId, it.exerciseId) }
         dirtyNotes.clear()
         isSaving = false
         hasExitedWorkout = false
@@ -420,7 +472,8 @@ fun ActiveWorkoutScreen(
     onCancel: () -> Unit,
     onFinished: (Long) -> Unit,
     initialTemplate: WorkoutTemplateWithExercises? = null,
-    initialPrevLogs: Map<Long, List<WorkoutSetLogEntity>>? = null
+    initialPrevLogs: Map<Long, List<WorkoutSetLogEntity>>? = null,
+    allExercises: List<ExerciseEntity> = emptyList()
 ) {
     val colors = TrackSelfThemeTokens.colors
     val context = LocalContext.current
@@ -510,23 +563,19 @@ fun ActiveWorkoutScreen(
 
     var showCancelDialog by remember { mutableStateOf(false) }
     var showEmptyFinishDialog by remember { mutableStateOf(false) }
-    var initialOrder by vm::initialOrder
-    var isReordering by remember { mutableStateOf(false) }
-    var showSaveOrderDialog by remember { mutableStateOf(false) }
+    var initialSnapshot by vm::initialSnapshot
+    var showReorderDialog by remember { mutableStateOf(false) }
+    var showUpdateTemplateDialog by remember { mutableStateOf(false) }
     var isSaving by vm::isSaving
 
     val lazyListState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
 
-    var draggedItemKey by remember { mutableStateOf<Long?>(null) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    var dragPointerY by remember { mutableFloatStateOf(0f) }
-    var overscrollSpeed by remember { mutableFloatStateOf(0f) }
     var activeOverloadPopup by remember { mutableStateOf<OverloadPopupData?>(null) }
     var lastOverloadPopup by remember { mutableStateOf<OverloadPopupData?>(null) }
     var setMenuTarget by remember { mutableStateOf<Pair<Long, Int>?>(null) }
     var restPickerTargetId by remember { mutableStateOf<Long?>(null) }
+    var replaceTargetId by remember { mutableStateOf<Long?>(null) }
     var activeKeypadTarget by remember { mutableStateOf<ActiveKeypadTarget?>(null) }
 
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -621,7 +670,7 @@ fun ActiveWorkoutScreen(
         templateName = loaded.template.name
         if (blocks.isEmpty()) {
             blocks.addAll(enrichedBlocks)
-            initialOrder = enrichedBlocks.map { it.templateExerciseId }
+            initialSnapshot = enrichedBlocks.map { InitialTemplateItemSnapshot(it.templateExerciseId, it.exerciseId) }
         } else {
             val enrichedById = enrichedBlocks.associateBy { it.templateExerciseId }
             blocks.indices.forEach { index ->
@@ -642,64 +691,34 @@ fun ActiveWorkoutScreen(
         vm.hasLoadedFromRepo = true
     }
 
-    val totalSets = blocks.sumOf { it.sets.size }.coerceAtLeast(1)
+    val totalSets = blocks.sumOf { it.sets.size }
     val completedSets = blocks.sumOf { b -> b.sets.count { it.isCompleted } }
-    val hasOrderChanged = initialOrder.isNotEmpty() && blocks.map { it.templateExerciseId } != initialOrder
+    val structureChanges = computeTemplateStructureChanges(
+        templateId = templateId,
+        initialSnapshot = initialSnapshot,
+        currentBlocks = blocks
+    )
+    val removedCount = structureChanges.removedCount
+    val replacedCount = structureChanges.replacedCount
+    val orderChanged = structureChanges.orderChanged
+    val hasTemplateStructureChanged = structureChanges.hasChanged
 
-    fun moveBlock(fromIndex: Int, toIndex: Int) {
-        if (fromIndex !in blocks.indices || toIndex !in blocks.indices || fromIndex == toIndex) return
-        val moved = blocks.removeAt(fromIndex)
-        blocks.add(toIndex, moved)
-    }
-
-    fun checkAndSwapDraggedItem() {
-        val activeKey = draggedItemKey ?: return
-        val layoutInfo = lazyListState.layoutInfo
-        val visibleItems = layoutInfo.visibleItemsInfo
-        val currentItem = visibleItems.firstOrNull { it.key == activeKey } ?: return
-        val currentIndex = currentItem.index
-        val spacing = layoutInfo.mainAxisItemSpacing
-
-        val draggedTop = currentItem.offset + dragOffsetY
-        val draggedBottom = draggedTop + currentItem.size
-
-        if (dragOffsetY > 0f && currentIndex < blocks.lastIndex) {
-            val nextItem = visibleItems.firstOrNull { it.index == currentIndex + 1 }
-            if (nextItem != null && draggedBottom > nextItem.offset + nextItem.size / 2f) {
-                val firstIdx = lazyListState.firstVisibleItemIndex
-                val firstOff = lazyListState.firstVisibleItemScrollOffset
-                moveBlock(currentIndex, currentIndex + 1)
-                if (currentIndex == 0) {
-                    lazyListState.requestScrollToItem(firstIdx, firstOff)
-                }
-                dragOffsetY -= (nextItem.size + spacing)
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            }
-        } else if (dragOffsetY < 0f && currentIndex > 0) {
-            val prevItem = visibleItems.firstOrNull { it.index == currentIndex - 1 }
-            if (prevItem != null && draggedTop < prevItem.offset + prevItem.size / 2f) {
-                val firstIdx = lazyListState.firstVisibleItemIndex
-                val firstOff = lazyListState.firstVisibleItemScrollOffset
-                moveBlock(currentIndex, currentIndex - 1)
-                if (currentIndex - 1 == 0) {
-                    lazyListState.requestScrollToItem(firstIdx, firstOff)
-                }
-                dragOffsetY += (prevItem.size + spacing)
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            }
+    fun removeBlock(templateExerciseId: Long) {
+        if (activeKeypadTarget?.templateExerciseId == templateExerciseId) {
+            activeKeypadTarget = null
         }
-    }
-
-    LaunchedEffect(draggedItemKey != null) {
-        while (draggedItemKey != null) {
-            if (overscrollSpeed != 0f) {
-                val consumed = lazyListState.scrollBy(overscrollSpeed)
-                if (consumed != 0f) {
-                    dragOffsetY += consumed
-                    checkAndSwapDraggedItem()
-                }
-            }
-            delay(16L)
+        if (setMenuTarget?.first == templateExerciseId) {
+            setMenuTarget = null
+        }
+        if (restPickerTargetId == templateExerciseId) {
+            restPickerTargetId = null
+        }
+        if (replaceTargetId == templateExerciseId) {
+            replaceTargetId = null
+        }
+        val idx = blocks.indexOfFirst { it.templateExerciseId == templateExerciseId }
+        if (idx in blocks.indices) {
+            blocks.removeAt(idx)
         }
     }
 
@@ -759,7 +778,7 @@ fun ActiveWorkoutScreen(
         }
     }
 
-    fun finishWorkout(saveNewOrder: Boolean) {
+    fun finishWorkout(updateTemplate: Boolean) {
         if (isSaving || hasExitedWorkout) return
         isSaving = true
         RestTimerController.stop(context)
@@ -793,14 +812,30 @@ fun ActiveWorkoutScreen(
                     }
                 }
             }
-            val notesMap = blocks.associate { it.exerciseId to it.note }
+            val notesMap = dirtyNotes.toMap() + blocks.associate { it.exerciseId to it.note }
             noteSaveJobs.values.forEach { it.cancel() }
             noteSaveJobs.clear()
             dirtyNotes.clear()
-            if (saveNewOrder && templateId > 0L) {
-                repository.updateTemplateExerciseOrder(
+            if (updateTemplate && templateId > 0L) {
+                val updatedDrafts = blocks.map { block ->
+                    TemplateExerciseDraft(
+                        exerciseId = block.exerciseId,
+                        exerciseName = block.exerciseName,
+                        muscleGroup = block.muscleGroup,
+                        isCardio = block.isCardio,
+                        targetSets = if (block.isCardio) 1 else block.sets.size.coerceIn(1, 15),
+                        targetRepRange = if (block.isCardio) {
+                            block.targetCardioLabel.ifBlank { "15 min" }
+                        } else {
+                            block.targetRepRange.ifBlank { "8-12" }
+                        },
+                        restSeconds = if (block.isCardio) 0 else block.restSeconds.coerceIn(0, 600),
+                        note = block.note
+                    )
+                }
+                repository.updateTemplateStructure(
                     templateId = templateId,
-                    orderedLinkIds = blocks.map { it.templateExerciseId }
+                    exercises = updatedDrafts
                 )
             }
             val sessionId = repository.saveCompletedWorkout(
@@ -820,7 +855,8 @@ fun ActiveWorkoutScreen(
         activeKeypadTarget = null
         showCancelDialog = false
         showEmptyFinishDialog = false
-        showSaveOrderDialog = false
+        showUpdateTemplateDialog = false
+        replaceTargetId = null
         RestTimerController.stop(context)
         val currentCompletedSets = blocks.sumOf { b -> b.sets.count { it.isCompleted } }
         if (autoStopped && !RestTimerController.isAppInForeground) {
@@ -831,7 +867,7 @@ fun ActiveWorkoutScreen(
             )
         }
         if (currentCompletedSets > 0) {
-            finishWorkout(saveNewOrder = false)
+            finishWorkout(updateTemplate = false)
         } else {
             exitWorkoutPreservingNotes()
         }
@@ -848,7 +884,8 @@ fun ActiveWorkoutScreen(
         }
     }
 
-    Scaffold(
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
         containerColor = colors.background,
         bottomBar = {
             Column(
@@ -915,10 +952,10 @@ fun ActiveWorkoutScreen(
                                     showEmptyFinishDialog = true
                                     return@Button
                                 }
-                                if (hasOrderChanged) {
-                                    showSaveOrderDialog = true
+                                if (hasTemplateStructureChanged) {
+                                    showUpdateTemplateDialog = true
                                 } else {
-                                    finishWorkout(saveNewOrder = false)
+                                    finishWorkout(updateTemplate = false)
                                 }
                             },
                             modifier = Modifier
@@ -953,6 +990,7 @@ fun ActiveWorkoutScreen(
             // Collapsible top bar isolated so collapse animations and 1 Hz ticks never recompose LazyColumn
             val strengthCount = blocks.count { !it.isCardio }
             val cardioCount = blocks.count { it.isCardio }
+            val canReorderExercises = strengthCount > 1 || cardioCount > 1
             ActiveWorkoutHeader(
                 lazyListState = lazyListState,
                 templateName = templateName,
@@ -961,17 +999,17 @@ fun ActiveWorkoutScreen(
                 cardioCount = cardioCount,
                 completedSets = completedSets,
                 totalSets = totalSets,
-                canReorder = blocks.size > 1,
-                isReordering = isReordering,
-                onToggleReorder = { isReordering = !isReordering },
-                onDoneReorder = { isReordering = false },
+                canReorder = canReorderExercises,
+                onOpenReorder = {
+                    activeKeypadTarget = null
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                    showReorderDialog = true
+                },
                 onCancelClick = { showCancelDialog = true }
             )
 
             // Exercise cards list
-            val edgeThresholdPx = with(density) { 64.dp.toPx() }
-            val maxScrollPerFramePx = with(density) { 10.dp.toPx() }
-
             LazyColumn(
                 state = lazyListState,
                 modifier = Modifier
@@ -979,52 +1017,54 @@ fun ActiveWorkoutScreen(
                     .pointerInput(Unit) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = { startOffset ->
-                                if (blocks.size <= 1) return@detectDragGesturesAfterLongPress
+                                if (blocks.count { !it.isCardio } <= 1 && blocks.count { it.isCardio } <= 1) {
+                                    return@detectDragGesturesAfterLongPress
+                                }
                                 val layoutInfo = lazyListState.layoutInfo
                                 val adjustedY = startOffset.y - layoutInfo.beforeContentPadding
                                 val hitItem = layoutInfo.visibleItemsInfo.firstOrNull { item ->
                                     adjustedY >= item.offset && adjustedY <= item.offset + item.size
                                 }
-                                val hitKey = hitItem?.key as? Long
-                                if (hitKey != null) {
-                                    draggedItemKey = hitKey
-                                    dragOffsetY = 0f
-                                    dragPointerY = startOffset.y
-                                    overscrollSpeed = 0f
+                                if (hitItem?.key is Long) {
+                                    activeKeypadTarget = null
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showReorderDialog = true
                                 }
                             },
-                            onDrag = { change, dragAmount ->
-                                if (draggedItemKey == null) return@detectDragGesturesAfterLongPress
-                                change.consume()
-                                dragOffsetY += dragAmount.y
-                                dragPointerY += dragAmount.y
-                                checkAndSwapDraggedItem()
-
-                                val viewportHeight = lazyListState.layoutInfo.viewportSize.height.toFloat()
-                                overscrollSpeed = when {
-                                    dragPointerY < edgeThresholdPx ->
-                                        -((edgeThresholdPx - dragPointerY) / edgeThresholdPx).coerceIn(0f, 1f) * maxScrollPerFramePx
-                                    dragPointerY > viewportHeight - edgeThresholdPx ->
-                                        ((dragPointerY - (viewportHeight - edgeThresholdPx)) / edgeThresholdPx).coerceIn(0f, 1f) * maxScrollPerFramePx
-                                    else -> 0f
-                                }
-                            },
-                            onDragEnd = {
-                                draggedItemKey = null
-                                dragOffsetY = 0f
-                                overscrollSpeed = 0f
-                            },
-                            onDragCancel = {
-                                draggedItemKey = null
-                                dragOffsetY = 0f
-                                overscrollSpeed = 0f
-                            }
+                            onDrag = { _, _ -> },
+                            onDragEnd = {},
+                            onDragCancel = {}
                         )
                     },
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                if (blocks.isEmpty() && vm.hasLoadedFromRepo) {
+                    item(key = "empty_workout_state") {
+                        TrackSelfCard(contentPadding = PaddingValues(24.dp)) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Aucun exercice dans cette séance",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.textPrimary,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = "Tu as retiré tous les exercices de la séance en cours.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
                 itemsIndexed(
                     items = blocks,
                     key = { _, block -> block.templateExerciseId },
@@ -1032,33 +1072,17 @@ fun ActiveWorkoutScreen(
                 ) { blockIndex, block ->
                     val doneCount = block.sets.count { it.isCompleted }
                     val allDone = doneCount == block.sets.size && block.sets.isNotEmpty()
-                    val isDragging = draggedItemKey == block.templateExerciseId
-                    val cardBorder = when {
-                        isDragging -> colors.accent
-                        allDone -> colors.emerald.copy(alpha = 0.7f)
-                        isReordering -> colors.accent.copy(alpha = 0.45f)
-                        else -> colors.border
-                    }
+                    val cardBorder = if (allDone) colors.emerald.copy(alpha = 0.7f) else colors.border
                     var strengthNumber = 0
                     for (i in 0..blockIndex) {
                         if (!blocks[i].isCardio) strengthNumber++
                     }
 
                     TrackSelfCard(
-                        modifier = Modifier
-                            .then(if (!isDragging) Modifier.animateItem() else Modifier)
-                            .zIndex(if (isDragging) 1f else 0f)
-                            .graphicsLayer {
-                                if (isDragging) {
-                                    translationY = dragOffsetY
-                                    scaleX = 1.02f
-                                    scaleY = 1.02f
-                                    shadowElevation = 16f
-                                }
-                            },
+                        modifier = Modifier.animateItem(),
                         cornerRadius = 16.dp,
                         borderColor = cardBorder,
-                        borderWidth = if (isDragging) 2.dp else 1.dp,
+                        borderWidth = 1.dp,
                         contentPadding = PaddingValues(15.dp)
                     ) {
                         // Exercise Header
@@ -1110,7 +1134,7 @@ fun ActiveWorkoutScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.emerald
                                     )
-                                } else if (!isReordering) {
+                                } else {
                                     Spacer(Modifier.height(5.dp))
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1144,55 +1168,62 @@ fun ActiveWorkoutScreen(
                                 }
                             }
                             Spacer(Modifier.width(8.dp))
-                            if (isReordering) {
-                                IconButton(
-                                    onClick = {
-                                        val liveIdx = blocks.indexOfFirst { it.templateExerciseId == block.templateExerciseId }
-                                        if (liveIdx > 0) moveBlock(liveIdx, liveIdx - 1)
-                                    },
-                                    enabled = blockIndex > 0,
-                                    modifier = Modifier.size(32.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.cardElevated)
+                                        .clickable {
+                                            activeKeypadTarget = null
+                                            setMenuTarget = null
+                                            replaceTargetId = block.templateExerciseId
+                                        },
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = TrackSelfIcons.ArrowUpward,
-                                        contentDescription = "Monter ${block.exerciseName}",
-                                        tint = if (blockIndex > 0) colors.accent else colors.textMuted.copy(alpha = 0.35f),
+                                        imageVector = TrackSelfIcons.SwapHoriz,
+                                        contentDescription = "Changer ${block.exerciseName}",
+                                        tint = colors.textSecondary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
-                                IconButton(
-                                    onClick = {
-                                        val liveIdx = blocks.indexOfFirst { it.templateExerciseId == block.templateExerciseId }
-                                        if (liveIdx in blocks.indices && liveIdx < blocks.lastIndex) {
-                                            moveBlock(liveIdx, liveIdx + 1)
-                                        }
-                                    },
-                                    enabled = blockIndex < blocks.lastIndex,
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = TrackSelfIcons.ArrowDownward,
-                                        contentDescription = "Descendre ${block.exerciseName}",
-                                        tint = if (blockIndex < blocks.lastIndex) colors.accent else colors.textMuted.copy(alpha = 0.35f),
-                                        modifier = Modifier.size(18.dp)
+
+                                if (!block.isCardio && block.sets.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.dangerSoft)
+                                            .clickable { removeBlock(block.templateExerciseId) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Retirer ${block.exerciseName}",
+                                            tint = colors.danger,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = if (block.isCardio) {
+                                            if (allDone) "Fait ✓" else "À faire"
+                                        } else {
+                                            "$doneCount/${block.sets.size}"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (allDone) colors.emerald else colors.textSecondary
                                     )
                                 }
-                            } else {
-                                Text(
-                                    text = if (block.isCardio) {
-                                        if (allDone) "Fait ✓" else "À faire"
-                                    } else {
-                                        "$doneCount/${block.sets.size}"
-                                    },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (allDone) colors.emerald else colors.textSecondary
-                                )
                             }
                         }
 
-                        if (!isReordering) {
-                            Column(modifier = Modifier.padding(top = 12.dp)) {
+                        Column(modifier = Modifier.padding(top = 12.dp)) {
                                 if (block.isCardio) {
                                     val cardioRow = block.sets.firstOrNull()
                                     if (cardioRow != null) {
@@ -1265,6 +1296,14 @@ fun ActiveWorkoutScreen(
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 } else {
+                                    if (block.sets.isNotEmpty() && block.sets.all { it.baselineWeightKg == null && it.baselineReps == null }) {
+                                        Text(
+                                            text = "Première fois sur cet exercice",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.textMuted
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                    }
                                     // Table column headers: # | CHARGE | REPS | ✓
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1562,7 +1601,6 @@ fun ActiveWorkoutScreen(
                                     }
                                 }
                             }
-                        }
                     }
                 }
             }
@@ -1690,6 +1728,43 @@ fun ActiveWorkoutScreen(
                 }
             }
         }
+        }
+
+        val strengthBlocks = blocks.filter { !it.isCardio }
+        val cardioBlocks = blocks.filter { it.isCardio }
+        ExerciseReorderOverlay(
+            visible = showReorderDialog,
+            strengthItems = strengthBlocks.map { block ->
+                val count = block.sets.size
+                val seriesLabel = if (count > 1) "$count séries" else "$count série"
+                ReorderableExerciseItem(
+                    key = block.templateExerciseId,
+                    name = block.exerciseName,
+                    isCardio = false,
+                    badge = seriesLabel
+                )
+            },
+            cardioItems = cardioBlocks.map { block ->
+                ReorderableExerciseItem(
+                    key = block.templateExerciseId,
+                    name = block.exerciseName,
+                    isCardio = true,
+                    badge = block.targetCardioLabel.ifBlank { "15 min" }
+                )
+            },
+            onDismiss = { showReorderDialog = false },
+            onConfirm = { orderedStrengthKeys, orderedCardioKeys ->
+                val blocksById = blocks.associateBy { it.templateExerciseId }
+                val reordered = (orderedStrengthKeys + orderedCardioKeys).mapNotNull { key ->
+                    blocksById[key as? Long]
+                }
+                if (reordered.size == blocks.size) {
+                    blocks.clear()
+                    blocks.addAll(reordered)
+                }
+                showReorderDialog = false
+            }
+        )
     }
 
     if (showCancelDialog) {
@@ -1740,35 +1815,49 @@ fun ActiveWorkoutScreen(
         )
     }
 
-    if (showSaveOrderDialog) {
+    if (showUpdateTemplateDialog) {
+        val changeSummary = remember(removedCount, replacedCount, orderChanged) {
+            buildList {
+                if (replacedCount > 0) add("$replacedCount exercice${if (replacedCount > 1) "s" else ""} remplacé${if (replacedCount > 1) "s" else ""}")
+                if (removedCount > 0) add("$removedCount exercice${if (removedCount > 1) "s" else ""} retiré${if (removedCount > 1) "s" else ""}")
+                if (orderChanged) add("ordre modifié")
+            }.joinToString(" · ")
+        }
         AlertDialog(
-            onDismissRequest = { showSaveOrderDialog = false },
+            onDismissRequest = { showUpdateTemplateDialog = false },
             containerColor = colors.card,
-            title = { Text("Garder le nouvel ordre ?", color = colors.textPrimary) },
+            title = { Text("Mettre à jour le modèle de séance ?", color = colors.textPrimary) },
             text = {
                 Text(
-                    "Tu as modifié l'ordre des exercices pendant cette séance. Veux-tu conserver cet ordre pour tes prochaines séances « $templateName » ?",
+                    buildString {
+                        if (changeSummary.isNotBlank()) {
+                            append("Changements détectés : ")
+                            append(changeSummary)
+                            append(".\n\n")
+                        }
+                        append("Souhaites-tu les appliquer au modèle « $templateName » pour tes prochaines séances ?")
+                    },
                     color = colors.textSecondary
                 )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        showSaveOrderDialog = false
-                        finishWorkout(saveNewOrder = true)
+                        showUpdateTemplateDialog = false
+                        finishWorkout(updateTemplate = true)
                     }
                 ) {
-                    Text("Oui, garder", color = colors.accent, fontWeight = FontWeight.Bold)
+                    Text("Mettre à jour le modèle", color = colors.accent, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(
                     onClick = {
-                        showSaveOrderDialog = false
-                        finishWorkout(saveNewOrder = false)
+                        showUpdateTemplateDialog = false
+                        finishWorkout(updateTemplate = false)
                     }
                 ) {
-                    Text("Non, cette fois", color = colors.textSecondary, fontWeight = FontWeight.Bold)
+                    Text("Uniquement cette séance", color = colors.textSecondary, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -1796,14 +1885,243 @@ fun ActiveWorkoutScreen(
                     blocks[liveIdx] = currentBlock.copy(restSeconds = newSeconds)
                 }
                 restPickerTargetId = null
-                scope.launch {
-                    repository.updateTemplateExerciseRestSeconds(
-                        linkId = targetBlock.templateExerciseId,
-                        restSeconds = newSeconds
-                    )
+                if (!targetBlock.isReplaced) {
+                    scope.launch {
+                        repository.updateTemplateExerciseRestSeconds(
+                            linkId = targetBlock.templateExerciseId,
+                            restSeconds = newSeconds
+                        )
+                    }
                 }
             }
         )
+    }
+
+    val replaceIdx = replaceTargetId?.let { targetId ->
+        blocks.indexOfFirst { it.templateExerciseId == targetId }.takeIf { it in blocks.indices }
+    }
+    if (replaceIdx != null) {
+        val targetBlock = blocks[replaceIdx]
+        ReplaceExerciseSheet(
+            currentBlock = targetBlock,
+            allExercises = allExercises,
+            onDismiss = { replaceTargetId = null },
+            onSelectExercise = { newEx ->
+                replaceTargetId = null
+                activeKeypadTarget = null
+                if (newEx.id == targetBlock.exerciseId) return@ReplaceExerciseSheet
+                val expectedExerciseId = targetBlock.exerciseId
+                val targetLinkId = targetBlock.templateExerciseId
+                scope.launch {
+                    val prevLogs = withContext(Dispatchers.IO) {
+                        repository.getLastSessionLogsForExercise(newEx.id)
+                    }
+                    val liveIdx = blocks.indexOfFirst { it.templateExerciseId == targetLinkId }
+                    if (liveIdx !in blocks.indices) return@launch
+                    val currentBlock = blocks[liveIdx]
+                    if (currentBlock.exerciseId != expectedExerciseId) return@launch
+                    val newRows = if (newEx.isCardio) {
+                        val prevMins = prevLogs.firstOrNull()?.reps?.takeIf { it > 0 }?.toString() ?: ""
+                        listOf(
+                            ActiveSetRow(
+                                setNumber = 1,
+                                targetRepsHint = currentBlock.targetCardioLabel.ifBlank { "15 min" },
+                                previousRepsHint = prevMins,
+                                weightText = "0",
+                                repsText = "",
+                                isCompleted = false
+                            )
+                        )
+                    } else {
+                        val preservedCount = currentBlock.sets.size.coerceAtLeast(1)
+                        (0 until preservedCount).map { setIdx ->
+                            val prevSet = prevLogs.getOrNull(setIdx)
+                            val preservedHint = currentBlock.sets.getOrNull(setIdx)?.targetRepsHint ?: "8-12"
+                            ActiveSetRow(
+                                setNumber = setIdx + 1,
+                                targetRepsHint = preservedHint,
+                                previousWeightHint = prevSet?.let { FormatUtils.formatWeightInput(it.weightKg) } ?: "",
+                                previousRepsHint = prevSet?.reps?.takeIf { it > 0 }?.toString() ?: "",
+                                baselineWeightKg = prevSet?.weightKg,
+                                baselineReps = prevSet?.reps?.takeIf { it > 0 },
+                                weightText = "",
+                                repsText = "",
+                                isCompleted = false
+                            )
+                        }
+                    }
+                    val originalExerciseId = initialSnapshot
+                        .firstOrNull { it.templateExerciseId == targetLinkId }
+                        ?.exerciseId
+                    blocks[liveIdx] = currentBlock.copy(
+                        exerciseId = newEx.id,
+                        exerciseName = newEx.name,
+                        muscleGroup = newEx.muscleGroup,
+                        isCardio = newEx.isCardio,
+                        note = dirtyNotes[newEx.id] ?: newEx.lastNote,
+                        sets = newRows,
+                        isReplaced = originalExerciseId != null && originalExerciseId != newEx.id
+                    )
+                    WorkoutInactivityController.recordActivity(context)
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReplaceExerciseSheet(
+    currentBlock: ActiveExerciseBlock,
+    allExercises: List<ExerciseEntity>,
+    onDismiss: () -> Unit,
+    onSelectExercise: (ExerciseEntity) -> Unit
+) {
+    val colors = TrackSelfThemeTokens.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var search by remember { mutableStateOf("") }
+    val strengthMuscles = remember {
+        listOf("Tous") + ExerciseSeedData.muscleGroups.filter { it != "Cardio" }
+    }
+    var selectedMuscle by remember(currentBlock.templateExerciseId) {
+        mutableStateOf(
+            if (!currentBlock.isCardio && currentBlock.muscleGroup in strengthMuscles) {
+                currentBlock.muscleGroup
+            } else {
+                "Tous"
+            }
+        )
+    }
+
+    val filtered = remember(allExercises, search, selectedMuscle, currentBlock.isCardio) {
+        if (currentBlock.isCardio) {
+            allExercises
+                .filter { ex ->
+                    (ex.isCardio || ex.muscleGroup == "Cardio") &&
+                        (search.isBlank() || ex.name.contains(search, ignoreCase = true))
+                }
+                .distinctBy { it.name.trim().lowercase() to it.muscleGroup.trim().lowercase() }
+        } else {
+            allExercises
+                .filter { ex ->
+                    !ex.isCardio &&
+                        (selectedMuscle == "Tous" || ex.muscleGroup == selectedMuscle) &&
+                        (search.isBlank() || ex.name.contains(search, ignoreCase = true))
+                }
+                .distinctBy { it.name.trim().lowercase() to it.muscleGroup.trim().lowercase() }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.background
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = "CHANGER D'EXERCICE",
+                style = MaterialTheme.typography.headlineMedium,
+                color = colors.textPrimary
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Remplacer « ${currentBlock.exerciseName} » pour cette séance",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text("Rechercher un exercice...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = colors.textMuted) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.accent,
+                    unfocusedBorderColor = colors.border,
+                    focusedContainerColor = colors.card,
+                    unfocusedContainerColor = colors.card,
+                    focusedTextColor = colors.textPrimary,
+                    unfocusedTextColor = colors.textPrimary
+                )
+            )
+            if (!currentBlock.isCardio) {
+                Spacer(Modifier.height(10.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(strengthMuscles) { muscle ->
+                        PillFilterChip(
+                            label = muscle,
+                            selected = selectedMuscle == muscle,
+                            onClick = { selectedMuscle = muscle }
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(
+                modifier = Modifier.height(420.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(filtered, key = { it.id }) { ex ->
+                    val isCurrent = ex.id == currentBlock.exerciseId
+                    TrackSelfCard(
+                        onClick = { onSelectExercise(ex) },
+                        borderColor = if (isCurrent) colors.accent.copy(alpha = 0.6f) else colors.border,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = ex.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = ex.muscleGroup,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textSecondary
+                                )
+                            }
+                            if (isCurrent) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(colors.accentSoft)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "Actuel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.accent
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = TrackSelfIcons.SwapHoriz,
+                                    contentDescription = "Choisir ${ex.name}",
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
     }
 }
 
@@ -1862,9 +2180,7 @@ private fun ActiveWorkoutHeader(
     completedSets: Int,
     totalSets: Int,
     canReorder: Boolean,
-    isReordering: Boolean,
-    onToggleReorder: () -> Unit,
-    onDoneReorder: () -> Unit,
+    onOpenReorder: () -> Unit,
     onCancelClick: () -> Unit
 ) {
     val colors = TrackSelfThemeTokens.colors
@@ -1908,7 +2224,7 @@ private fun ActiveWorkoutHeader(
                 )
                 val headerSub = remember(strengthCount, cardioCount, completedSets, totalSets) {
                     buildString {
-                        append("$strengthCount exercices")
+                        append("$strengthCount exercice${if (strengthCount > 1) "s" else ""}")
                         if (cardioCount > 0) append(" · $cardioCount cardio")
                         append(" · $completedSets/$totalSets")
                     }
@@ -1936,14 +2252,14 @@ private fun ActiveWorkoutHeader(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(if (isReordering) colors.accent else colors.cardElevated)
-                        .clickable(onClick = onToggleReorder),
+                        .background(colors.cardElevated)
+                        .clickable(onClick = onOpenReorder),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = TrackSelfIcons.SwapVert,
                         contentDescription = "Réorganiser les exercices",
-                        tint = if (isReordering) colors.onAccent else colors.textPrimary,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1965,7 +2281,11 @@ private fun ActiveWorkoutHeader(
 
         Spacer(Modifier.height(lerp(12.dp, 8.dp, collapseFraction)))
 
-        val targetSessionProgress = (completedSets.toFloat() / totalSets.toFloat()).coerceIn(0f, 1f)
+        val targetSessionProgress = if (totalSets > 0) {
+            (completedSets.toFloat() / totalSets.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
         val animatedSessionProgress by animateFloatAsState(
             targetValue = targetSessionProgress,
             animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
@@ -1981,37 +2301,6 @@ private fun ActiveWorkoutHeader(
             color = colors.accent,
             trackColor = colors.cardElevated
         )
-
-        AnimatedVisibility(visible = isReordering) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.accentSoft)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Maintiens et glisse un exercice ou utilise les flèches",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Terminé",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.accent,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onDoneReorder)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
-        }
     }
 }
 
