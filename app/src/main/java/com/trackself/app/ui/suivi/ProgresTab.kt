@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import com.trackself.app.data.db.ExerciseEntity
 import com.trackself.app.data.db.ExerciseSeedData
 import com.trackself.app.data.db.WorkoutSessionWithSets
+import com.trackself.app.data.db.WorkoutSetLogEntity
 import com.trackself.app.ui.components.ChartPoint
 import com.trackself.app.ui.components.HexagonRadarChart
 import com.trackself.app.ui.components.RadarChartAxis
@@ -85,6 +86,7 @@ import com.trackself.app.ui.components.SectionLabel
 import com.trackself.app.ui.components.SegmentedBar
 import com.trackself.app.ui.components.SmoothLineChart
 import com.trackself.app.ui.components.TrackSelfCard
+import com.trackself.app.ui.seance.isCardioExercise
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
 import com.trackself.app.util.FormatUtils
 import java.time.Instant
@@ -440,6 +442,18 @@ private fun AdvancedStatRow(
 // -----------------------------------------------------------------------------
 // Section 1: Progrès par exercice (preserved existing progression view)
 // -----------------------------------------------------------------------------
+/** Metric of one session: 0 = max load, 1 = estimated 1RM, 2 = volume. Always minutes for cardio. */
+internal fun exerciseMetricValue(
+    sets: List<WorkoutSetLogEntity>,
+    metricIndex: Int,
+    isCardio: Boolean
+): Double = when {
+    isCardio -> sets.sumOf { it.reps }.toDouble()
+    metricIndex == 0 -> sets.maxOf { it.weightKg }
+    metricIndex == 1 -> sets.maxOf { FormatUtils.estimateOneRepMax(it.weightKg, it.reps) }
+    else -> sets.sumOf { it.weightKg * it.reps }
+}
+
 @Composable
 private fun ExerciseProgressSection(
     exercises: List<ExerciseEntity>,
@@ -463,6 +477,8 @@ private fun ExerciseProgressSection(
 
     val selectedExercise = trackedExercises.firstOrNull { it.id == selectedExerciseId }
         ?: trackedExercises.firstOrNull()
+    val isCardio = selectedExercise?.isCardioExercise == true
+    val metricUnit = if (isCardio) "min" else "kg"
 
     val sessionCountByExerciseId = remember(sessions) {
         buildMap<Long, Int> {
@@ -487,16 +503,15 @@ private fun ExerciseProgressSection(
             .mapNotNull { sws ->
                 val exSets = sws.sets.filter { it.exerciseId == selectedExercise.id && it.isCompleted }
                 if (exSets.isEmpty()) return@mapNotNull null
-                val metricVal = when (metricIndex) {
-                    0 -> exSets.maxOf { it.weightKg }
-                    1 -> exSets.maxOf { FormatUtils.estimateOneRepMax(it.weightKg, it.reps) }
-                    else -> exSets.sumOf { it.weightKg * it.reps }
-                }
+                val metricVal = exerciseMetricValue(exSets, metricIndex, isCardio)
                 val epochDay = Instant.ofEpochMilli(sws.session.finishedAt).atZone(zone).toLocalDate().toEpochDay()
                 ChartPoint(label = FormatUtils.formatShortDate(epochDay), value = metricVal)
             }
     }
 
+    // Only read for cardio, where each point is the duration of a session
+    val maxMinutes = chartPoints.maxOfOrNull { it.value } ?: 0.0
+    val totalMinutes = chartPoints.sumOf { it.value }
     val bestWeight = remember(selectedExercise, sessions) {
         if (selectedExercise == null) 0.0
         else sessions.flatMap { it.sets }
@@ -520,7 +535,7 @@ private fun ExerciseProgressSection(
                 title = "PROGRÈS PAR EXERCICE",
                 subtitle = "${trackedExercises.size} exercice${if (trackedExercises.size > 1) "s" else ""} suivi${if (trackedExercises.size > 1) "s" else ""}",
                 helpTitle = "Suivi de ta force",
-                helpMessage = "Sélectionne un exercice pour visualiser l'évolution de ta charge max, de ton 1RM estimé (formule d'Epley) ou de ton volume total par séance.",
+                helpMessage = "Sélectionne un exercice pour visualiser l'évolution de ta charge max, de ton 1RM estimé (formule d'Epley) ou de ton volume total par séance. Pour le cardio, c'est la durée de chaque séance qui est suivie.",
                 onBack = onBack
             )
         }
@@ -612,12 +627,15 @@ private fun ExerciseProgressSection(
                 }
             }
 
-            item {
-                SegmentedBar(
-                    items = listOf("Charge max", "1RM estimé", "Volume"),
-                    selectedIndex = metricIndex,
-                    onSelect = { metricIndex = it }
-                )
+            // Cardio only has a duration
+            if (!isCardio) {
+                item {
+                    SegmentedBar(
+                        items = listOf("Charge max", "1RM estimé", "Volume"),
+                        selectedIndex = metricIndex,
+                        onSelect = { metricIndex = it }
+                    )
+                }
             }
 
             item {
@@ -642,12 +660,12 @@ private fun ExerciseProgressSection(
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "DERNIÈRE VALEUR",
+                                text = if (isCardio) "DERNIÈRE DURÉE" else "DERNIÈRE VALEUR",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textSecondary
                             )
                             Text(
-                                text = "${FormatUtils.formatWeight(latestValue)} kg",
+                                text = "${FormatUtils.formatWeight(latestValue)} $metricUnit",
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Black,
                                 color = colors.accent
@@ -660,7 +678,7 @@ private fun ExerciseProgressSection(
                     SmoothLineChart(
                         points = chartPoints,
                         lineColor = colors.accent,
-                        unitSuffix = "kg"
+                        unitSuffix = metricUnit
                     )
                 }
             }
@@ -674,10 +692,10 @@ private fun ExerciseProgressSection(
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(16.dp)
                     ) {
-                        Text("RECORD CHARGE", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+                        Text(if (isCardio) "DURÉE MAX" else "RECORD CHARGE", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "${FormatUtils.formatWeight(bestWeight)} kg",
+                            text = "${FormatUtils.formatWeight(if (isCardio) maxMinutes else bestWeight)} $metricUnit",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Black,
                             color = colors.emerald
@@ -688,10 +706,10 @@ private fun ExerciseProgressSection(
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(16.dp)
                     ) {
-                        Text("1RM ESTIMÉ MAX", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+                        Text(if (isCardio) "DURÉE TOTALE" else "1RM ESTIMÉ MAX", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "${FormatUtils.formatWeight(best1Rm)} kg",
+                            text = "${FormatUtils.formatWeight(if (isCardio) totalMinutes else best1Rm)} $metricUnit",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Black,
                             color = colors.accent

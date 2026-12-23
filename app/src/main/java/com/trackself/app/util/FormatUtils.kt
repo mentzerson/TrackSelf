@@ -131,16 +131,18 @@ object FormatUtils {
 
     data class TonnageComparison(
         val formattedTonnage: String,
-        val funLabel: String,
-        val emoji: String,
-        @DrawableRes val iconRes: Int
+        val funLabel: String?,
+        val emoji: String?,
+        @DrawableRes val iconRes: Int?
     )
 
     /**
      * Fun real-world comparison for the post-workout hero card (inspired by Screenshot 1).
+     * Nothing to compare when nothing was lifted (cardio, bodyweight): only the tonnage is set.
      */
     fun tonnageComparison(totalVolumeKg: Double): TonnageComparison {
         val safeVolume = if (totalVolumeKg.isFinite() && totalVolumeKg > 0.0) totalVolumeKg else 0.0
+        if (safeVolume == 0.0) return TonnageComparison("0 kg", null, null, null)
         val formatted = if (safeVolume >= 1000.0) {
             val tonnes = safeVolume / 1000.0
             String.format(frenchLocale, "%.1f t", tonnes)

@@ -210,8 +210,9 @@ interface BodyCheckInDao {
     @Query("SELECT * FROM body_check_ins WHERE dateEpochDay = :epochDay AND isFullBilan = 0 AND weightKg IS NOT NULL ORDER BY createdAt DESC LIMIT 1")
     suspend fun getDailyWeighInForDay(epochDay: Long): BodyCheckInEntity?
 
-    @Query("SELECT * FROM body_check_ins WHERE dateEpochDay BETWEEN :startDay AND :endDay AND isFullBilan = 0 AND weightKg IS NOT NULL ORDER BY createdAt DESC")
-    suspend fun getDailyWeighInsInRange(startDay: Long, endDay: Long): List<BodyCheckInEntity>
+    /** Days with a weight, whether it comes from a quick weigh-in or a full check-in. */
+    @Query("SELECT DISTINCT dateEpochDay FROM body_check_ins WHERE dateEpochDay BETWEEN :startDay AND :endDay AND weightKg IS NOT NULL")
+    suspend fun getDaysWithWeightInRange(startDay: Long, endDay: Long): List<Long>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(checkIn: BodyCheckInEntity): Long

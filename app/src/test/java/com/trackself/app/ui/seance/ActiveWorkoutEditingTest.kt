@@ -12,6 +12,14 @@ import org.junit.Test
 
 class ActiveWorkoutEditingTest {
 
+    @Test
+    fun exerciseSearchIgnoresSurroundingSpaces() {
+        assertTrue(matchesExerciseSearch("Développé couché", "développé "))
+        assertTrue(matchesExerciseSearch("Développé couché", "  couché  "))
+        assertTrue(matchesExerciseSearch("Développé couché", "   "))
+        assertFalse(matchesExerciseSearch("Développé couché", "squat"))
+    }
+
     private val squat = ExerciseEntity(id = 1L, name = "Squat", muscleGroup = "Quadriceps", isBase = true)
     private val curl = ExerciseEntity(id = 2L, name = "Curl incliné", muscleGroup = "Biceps", lastNote = "Banc 45°")
     private val bike = ExerciseEntity(

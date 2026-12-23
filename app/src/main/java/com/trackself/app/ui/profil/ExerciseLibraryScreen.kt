@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -106,6 +107,7 @@ fun ExerciseLibraryScreen(
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingExercise by remember { mutableStateOf<ExerciseEntity?>(null) }
+    var pendingDeletion by remember { mutableStateOf<ExerciseDeletion?>(null) }
 
     val muscleChips = remember { listOf("Tous") + ExerciseSeedData.muscleGroups + listOf("Cardio") }
 
@@ -419,12 +421,52 @@ fun ExerciseLibraryScreen(
             },
             onDelete = {
                 scope.launch {
-                    repository.deleteExercise(target)
-                    editingExercise = null
+                    pendingDeletion = ExerciseDeletion(
+                        exercise = target,
+                        templateNames = repository.getTemplateNamesUsingExercise(target.id)
+                    )
                 }
             }
         )
     }
+
+    pendingDeletion?.let { deletion ->
+        AlertDialog(
+            onDismissRequest = { pendingDeletion = null },
+            containerColor = colors.card,
+            title = { Text("Supprimer « ${deletion.exercise.name} » ?", color = colors.textPrimary) },
+            text = { Text(exerciseDeletionMessage(deletion.templateNames), color = colors.textSecondary) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeletion = null
+                        scope.launch {
+                            repository.deleteExercise(deletion.exercise)
+                            editingExercise = null
+                        }
+                    }
+                ) {
+                    Text("Supprimer", color = colors.danger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeletion = null }) {
+                    Text("Annuler", color = colors.textSecondary)
+                }
+            }
+        )
+    }
+}
+
+private data class ExerciseDeletion(val exercise: ExerciseEntity, val templateNames: List<String>)
+
+internal fun exerciseDeletionMessage(templateNames: List<String>): String {
+    val impact = if (templateNames.isEmpty()) {
+        "Aucun modèle de séance ne l'utilise."
+    } else {
+        "Cet exercice sera retiré de : ${templateNames.joinToString(", ")}."
+    }
+    return "$impact Tes séances déjà enregistrées sont conservées."
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)

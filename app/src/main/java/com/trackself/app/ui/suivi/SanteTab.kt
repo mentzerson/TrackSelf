@@ -100,8 +100,13 @@ fun SanteTab(
 ) {
     val colors = TrackSelfThemeTokens.colors
 
-    val today = remember { LocalDate.now() }
+    val today = rememberCurrentLocalDate()
     var selectedDate by remember { mutableStateOf(today) }
+    var previousToday by remember { mutableStateOf(today) }
+    LaunchedEffect(today) {
+        selectedDate = selectedDateAfterDayChange(selectedDate, previousToday, today)
+        previousToday = today
+    }
     var weekOffset by remember { mutableIntStateOf(0) }
     var syncSpinTick by remember { mutableIntStateOf(0) }
     val syncRotation = remember { Animatable(0f) }

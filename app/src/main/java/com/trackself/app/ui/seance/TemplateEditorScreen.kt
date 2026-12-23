@@ -1147,7 +1147,7 @@ fun TemplateEditorScreen(
                 .filter { ex ->
                     !ex.isCardio &&
                         (selectedMuscle == "Tous" || ex.muscleGroup == selectedMuscle) &&
-                        (search.isBlank() || ex.name.contains(search, ignoreCase = true))
+                        matchesExerciseSearch(ex.name, search)
                 }
                 .distinctBy { it.name.trim().lowercase() to it.muscleGroup.trim().lowercase() }
         }

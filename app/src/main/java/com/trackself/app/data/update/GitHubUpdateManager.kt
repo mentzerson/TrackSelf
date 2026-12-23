@@ -22,6 +22,15 @@ import java.net.HttpURLConnection
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
+/** A last check in the future means the clock was set back: check again instead of waiting. */
+internal fun isAutoCheckDue(lastCheckedAt: Long, now: Long): Boolean =
+    lastCheckedAt > now || now - lastCheckedAt >= GitHubUpdateManager.AUTO_CHECK_COOLDOWN_MS
+
+/** Android's `optString` turns an explicit JSON null into "null": only keep real strings. */
+internal fun cleanJsonString(value: Any?): String = (value as? String)?.trim().orEmpty()
+
+private fun JSONObject.optCleanString(key: String): String = cleanJsonString(opt(key))
+
 class GitHubUpdateManager(
     private val context: Context,
     private val preferences: UserPreferences,
@@ -46,7 +55,7 @@ class GitHubUpdateManager(
 
                 if (!manual) {
                     val lastCheckedAt = preferences.getLastUpdateCheckAt()
-                    if (System.currentTimeMillis() - lastCheckedAt < AUTO_CHECK_COOLDOWN_MS) {
+                    if (!isAutoCheckDue(lastCheckedAt, System.currentTimeMillis())) {
                         return@launch
                     }
                 } else {
@@ -195,14 +204,14 @@ class GitHubUpdateManager(
         if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) {
             return null
         }
-        val tagName = json.optString("tag_name").trim()
+        val tagName = json.optCleanString("tag_name")
         if (tagName.isEmpty()) return null
 
         val versionName = normalizeReleaseTag(tagName)
         if (versionName.isEmpty()) return null
-        val title = json.optString("name").trim().ifEmpty { "TrackSelf v$versionName" }
-        val notes = json.optString("body").trim()
-        val rawHtmlUrl = json.optString("html_url").trim()
+        val title = json.optCleanString("name").ifEmpty { "TrackSelf v$versionName" }
+        val notes = json.optCleanString("body")
+        val rawHtmlUrl = json.optCleanString("html_url")
         val htmlUrl = if (isAllowedGitHubUrl(rawHtmlUrl)) {
             rawHtmlUrl
         } else {
@@ -214,8 +223,8 @@ class GitHubUpdateManager(
             if (assetsArray != null) {
                 for (i in 0 until assetsArray.length()) {
                     val obj = assetsArray.optJSONObject(i) ?: continue
-                    val name = obj.optString("name").trim()
-                    val url = obj.optString("browser_download_url").trim()
+                    val name = obj.optCleanString("name")
+                    val url = obj.optCleanString("browser_download_url")
                     val size = obj.optLong("size", -1L)
                     if (name.isNotEmpty() && url.isNotEmpty()) {
                         add(ReleaseApkAsset(name = name, downloadUrl = url, sizeBytes = size))

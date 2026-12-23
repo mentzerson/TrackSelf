@@ -111,6 +111,10 @@ internal fun ActiveExerciseBlock.replacedBy(
     isReplaced = isReplaced
 )
 
+/** Keyboards add a space after a suggestion: it must not hide the results. */
+internal fun matchesExerciseSearch(name: String, search: String): Boolean =
+    name.contains(search.trim(), ignoreCase = true)
+
 /**
  * @param cardioOnly null to mix strength and cardio (adding), otherwise the only type allowed
  *   (replacing). [category] is then ignored for cardio, which has no muscle group.
@@ -121,7 +125,6 @@ internal fun filterPickerExercises(
     category: String,
     cardioOnly: Boolean?
 ): List<ExerciseEntity> {
-    val query = search.trim()
     return exercises
         .filter { ex ->
             val isCardio = ex.isCardioExercise
@@ -132,7 +135,7 @@ internal fun filterPickerExercises(
             }
             (cardioOnly == null || cardioOnly == isCardio) &&
                 matchesCategory &&
-                ex.name.contains(query, ignoreCase = true)
+                matchesExerciseSearch(ex.name, search)
         }
         .distinctBy { it.name.trim().lowercase() to it.muscleGroup.trim().lowercase() }
 }

@@ -575,6 +575,12 @@ fun ActiveWorkoutScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
+    // Declared first, so the keypad and the reorder overlay below take precedence. Always enabled:
+    // leaving while the workout is being saved would cancel the save.
+    BackHandler {
+        if (!isSaving && !hasExitedWorkout) showCancelDialog = true
+    }
+
     BackHandler(enabled = activeKeypadTarget != null) {
         activeKeypadTarget = null
     }

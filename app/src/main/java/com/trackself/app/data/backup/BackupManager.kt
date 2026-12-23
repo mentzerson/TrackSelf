@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -49,6 +50,44 @@ internal fun readBoundedBackupText(input: InputStream, maxBytes: Int = MAX_BACKU
 internal fun sanitizeFiniteDouble(value: Double?): Double? =
     value?.takeIf { it.isFinite() }
 
+internal const val INVALID_BACKUP_MESSAGE = "Fichier de sauvegarde TrackSelf invalide ou incompatible."
+
+private val SUPPORTED_BACKUP_VERSIONS = setOf(1)
+
+/** Written by every version since v1.0.0, even when empty. */
+internal val REQUIRED_BACKUP_ARRAYS = listOf(
+    "exercises",
+    "templates",
+    "templateExercises",
+    "sessions",
+    "setLogs",
+    "checkIns",
+    "healthLogs"
+)
+
+/**
+ * Rejects any JSON that is not a TrackSelf backup: a missing array must never be read as an empty
+ * one, since importing replaces all the local data. [version] is the raw JSON value.
+ */
+internal fun requireTrackSelfBackup(version: Any?, isArray: (key: String) -> Boolean) {
+    val isSupported = version is Int && version in SUPPORTED_BACKUP_VERSIONS
+    require(isSupported && REQUIRED_BACKUP_ARRAYS.all(isArray)) { INVALID_BACKUP_MESSAGE }
+}
+
+/**
+ * Highest id of a deleted exercise still referenced by past sets, when it is above every existing
+ * exercise. SQLite would otherwise give it to the next exercise created on a fresh install, which
+ * would inherit that history.
+ */
+internal fun orphanExerciseIdToReserve(
+    exercises: List<ExerciseEntity>,
+    setLogs: List<WorkoutSetLogEntity>
+): Long? {
+    val highestExerciseId = exercises.maxOfOrNull { it.id } ?: 0L
+    return setLogs.maxOfOrNull { it.exerciseId }?.takeIf { it > highestExerciseId }
+}
+
+/** Sets may reference a deleted exercise: they carry their own name and muscle group. */
 internal fun validateBackupIntegrity(
     exercises: List<ExerciseEntity>,
     templates: List<WorkoutTemplateEntity>,
@@ -85,11 +124,6 @@ internal fun validateBackupIntegrity(
         if (l.sessionId !in sessionIds) {
             throw IllegalArgumentException(
                 "Sauvegarde invalide : série liée à une séance introuvable (sessionId=${l.sessionId})."
-            )
-        }
-        if (l.exerciseId !in exerciseIds) {
-            throw IllegalArgumentException(
-                "Sauvegarde invalide : série liée à un exercice introuvable (exerciseId=${l.exerciseId})."
             )
         }
     }
@@ -297,6 +331,10 @@ class BackupManager(
                 } ?: error("Impossible de lire le fichier")
 
                 val root = JSONObject(content)
+                requireTrackSelfBackup(
+                    version = root.opt("version"),
+                    isArray = { key -> root.opt(key) is JSONArray }
+                )
 
                 val exercises = root.optJSONArray("exercises").toList { o ->
                     ExerciseEntity(
@@ -424,6 +462,11 @@ class BackupManager(
                         db.dailyHealthDao().deleteAll()
 
                         if (exercises.isNotEmpty()) db.exerciseDao().insertAll(exercises)
+                        orphanExerciseIdToReserve(exercises, setLogs)?.let { id ->
+                            // AUTOINCREMENT never reuses an id that has been inserted once
+                            db.exerciseDao().insert(ExerciseEntity(id = id, name = "", muscleGroup = ""))
+                            db.exerciseDao().deleteByIds(listOf(id))
+                        }
                         if (templates.isNotEmpty()) db.workoutTemplateDao().insertTemplates(templates)
                         if (templateExercises.isNotEmpty()) db.workoutTemplateDao().insertTemplateExercises(templateExercises)
                         if (sessions.isNotEmpty()) db.workoutSessionDao().insertSessions(sessions)
@@ -436,6 +479,9 @@ class BackupManager(
                 }
 
                 sessions.size + checkIns.size + healthLogs.size
+            }.recoverCatching { error ->
+                // Not JSON, or an entry without a mandatory field: nothing was written yet
+                throw if (error is JSONException) IllegalArgumentException(INVALID_BACKUP_MESSAGE, error) else error
             }
         } finally {
             _isBusy.value = false

@@ -276,7 +276,7 @@ fun BilanTab(
     val measurementsCount = remember(checkIns) { checkIns.count { it.hasMeasurements() } }
     val latestMeasurementEntry = remember(checkIns) { checkIns.firstOrNull { it.hasMeasurements() } }
 
-    val today = remember { LocalDate.now() }
+    val today = rememberCurrentLocalDate()
     val monday = remember(today) { today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
     val weekDays = remember(monday) { (0L..6L).map { monday.plusDays(it) } }
 
@@ -1200,12 +1200,14 @@ private fun WeighInEditorSheet(
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
-                        contentColor = colors.onAccent
+                        contentColor = colors.onAccent,
+                        disabledContainerColor = colors.cardElevated,
+                        disabledContentColor = colors.textSecondary
                     )
                 ) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.onAccent)
+                    Icon(Icons.Rounded.Check, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("ENREGISTRER", color = colors.onAccent, fontWeight = FontWeight.Black)
+                    Text("ENREGISTRER", fontWeight = FontWeight.Black)
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -1404,12 +1406,14 @@ private fun MeasurementsEditorSheet(
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
-                        contentColor = colors.onAccent
+                        contentColor = colors.onAccent,
+                        disabledContainerColor = colors.cardElevated,
+                        disabledContentColor = colors.textSecondary
                     )
                 ) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.onAccent)
+                    Icon(Icons.Rounded.Check, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("ENREGISTRER", color = colors.onAccent, fontWeight = FontWeight.Black)
+                    Text("ENREGISTRER", fontWeight = FontWeight.Black)
                 }
 
                 Spacer(Modifier.height(12.dp))

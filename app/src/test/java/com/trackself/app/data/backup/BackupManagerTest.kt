@@ -7,6 +7,7 @@ import com.trackself.app.data.db.WorkoutSetLogEntity
 import com.trackself.app.data.db.WorkoutTemplateEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.ByteArrayInputStream
 
@@ -148,8 +149,8 @@ class BackupManagerTest {
         )
     }
 
-    @Test(expected = IllegalArgumentException::class)
-    fun validateBackupIntegrityRejectsOrphanSetLogExerciseId() {
+    @Test
+    fun validateBackupIntegrityAcceptsSetLogsOfADeletedExercise() {
         validateBackupIntegrity(
             exercises = listOf(exercise),
             templates = listOf(template),
@@ -160,7 +161,7 @@ class BackupManagerTest {
                     id = 1L,
                     sessionId = 100L,
                     exerciseId = 999L,
-                    exerciseName = "Unknown",
+                    exerciseName = "Exercice supprimé",
                     muscleGroup = "Jambes",
                     setNumber = 1,
                     weightKg = 50.0,
@@ -170,6 +171,59 @@ class BackupManagerTest {
                 )
             )
         )
+    }
+
+    private fun requireBackup(root: Map<String, Any?>) =
+        requireTrackSelfBackup(version = root["version"], isArray = { root[it] is List<*> })
+
+    private fun assertRejected(root: Map<String, Any?>) {
+        val error = assertThrows(IllegalArgumentException::class.java) { requireBackup(root) }
+        assertEquals(INVALID_BACKUP_MESSAGE, error.message)
+    }
+
+    private val validRoot: Map<String, Any?> =
+        REQUIRED_BACKUP_ARRAYS.associateWith { emptyList<Any>() } + ("version" to 1)
+
+    @Test
+    fun requireTrackSelfBackupAcceptsACompleteBackupEvenEmpty() {
+        requireBackup(validRoot)
+        requireBackup(validRoot + ("exportedAt" to 1_700_000_000_000L))
+    }
+
+    @Test
+    fun requireTrackSelfBackupRejectsForeignJson() {
+        assertRejected(emptyMap())
+        assertRejected(mapOf("foo" to "bar"))
+        assertRejected(mapOf("version" to 1))
+    }
+
+    @Test
+    fun requireTrackSelfBackupRejectsMissingOrUnsupportedVersion() {
+        assertRejected(validRoot - "version")
+        listOf(null, "1", 1.0, 0, 2, true).forEach { assertRejected(validRoot + ("version" to it)) }
+    }
+
+    @Test
+    fun requireTrackSelfBackupRejectsEachMissingOrMistypedArray() {
+        assertEquals(7, REQUIRED_BACKUP_ARRAYS.size)
+        REQUIRED_BACKUP_ARRAYS.forEach { key ->
+            assertRejected(validRoot - key)
+            assertRejected(validRoot + (key to "[]"))
+            assertRejected(validRoot + (key to null))
+        }
+    }
+
+    @Test
+    fun orphanExerciseIdIsReservedOnlyAboveExistingExercises() {
+        fun log(exerciseId: Long) = WorkoutSetLogEntity(
+            sessionId = 100L, exerciseId = exerciseId, exerciseName = "X", muscleGroup = "Dos",
+            setNumber = 1, weightKg = 10.0, reps = 5, loggedAt = 1L
+        )
+        val exercises = listOf(exercise, exercise.copy(id = 50L, name = "Tirage"))
+        assertNull(orphanExerciseIdToReserve(exercises, emptyList()))
+        assertNull(orphanExerciseIdToReserve(exercises, listOf(log(1L), log(50L), log(30L))))
+        assertEquals(60L, orphanExerciseIdToReserve(exercises, listOf(log(1L), log(60L), log(55L))))
+        assertEquals(3L, orphanExerciseIdToReserve(emptyList(), listOf(log(3L))))
     }
 
     @Test

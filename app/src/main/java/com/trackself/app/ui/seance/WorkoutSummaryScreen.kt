@@ -65,10 +65,12 @@ import com.trackself.app.data.repository.TrackSelfRepository
 import com.trackself.app.data.repository.WorkoutSummaryData
 import com.trackself.app.data.repository.defaultTemplateNameFor
 import com.trackself.app.data.repository.isEphemeralSession
+import com.trackself.app.ui.components.TrackSelfIcons
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
 import com.trackself.app.ui.theme.accentShimmer
 import com.trackself.app.ui.theme.ambientAccentGlow
 import com.trackself.app.util.FormatUtils
+import com.trackself.app.util.summarizeSessionWithoutLoad
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -169,6 +171,11 @@ fun WorkoutSummaryScreen(
     val comparison = remember(session.totalVolumeKg) {
         FormatUtils.tonnageComparison(session.totalVolumeKg)
     }
+    // Set when nothing was lifted: cardio minutes or bodyweight reps replace the tonnage
+    val noLoad = remember(data) {
+        if (session.totalVolumeKg > 0.0) null else summarizeSessionWithoutLoad(data.sets)
+    }
+    val heroLabel = noLoad?.label ?: comparison.funLabel.orEmpty()
     val countUp = remember(session.id) { Animatable(0f) }
     LaunchedEffect(session.id) {
         countUp.snapTo(0f)
@@ -178,7 +185,10 @@ fun WorkoutSummaryScreen(
         )
     }
     val progress = countUp.value
-    val animatedTonnage = if (progress >= 0.999f) {
+    val animatedTonnage = if (noLoad != null) {
+        val amount = if (progress >= 0.999f) noLoad.amount else (noLoad.amount * progress).roundToInt()
+        "$amount ${noLoad.unit}"
+    } else if (progress >= 0.999f) {
         comparison.formattedTonnage
     } else if (session.totalVolumeKg >= 1000.0) {
         String.format(Locale.FRANCE, "%.1f t", (session.totalVolumeKg * progress) / 1000.0)
@@ -253,7 +263,7 @@ fun WorkoutSummaryScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "J'AI SOULEVÉ",
+                                text = noLoad?.title ?: "J'AI SOULEVÉ",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.onAccent.copy(alpha = 0.85f)
@@ -294,25 +304,41 @@ fun WorkoutSummaryScreen(
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = comparison.funLabel,
+                                    text = heroLabel,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onAccent.copy(alpha = 0.92f)
                                 )
                             }
 
+                            val comparisonIcon = comparison.iconRes
                             Box(
                                 modifier = Modifier
                                     .size(66.dp)
                                     .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.22f)),
+                                    .background(
+                                        if (comparisonIcon != null) Color.Black.copy(alpha = 0.22f) else colors.onAccent
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Image(
-                                    painter = painterResource(id = comparison.iconRes),
-                                    contentDescription = comparison.funLabel,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size(40.dp)
-                                )
+                                if (comparisonIcon != null) {
+                                    Image(
+                                        painter = painterResource(id = comparisonIcon),
+                                        contentDescription = heroLabel,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.size(40.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (noLoad?.isCardio == true) {
+                                            TrackSelfIcons.DirectionsWalk
+                                        } else {
+                                            TrackSelfIcons.FitnessCenter
+                                        },
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -459,7 +485,13 @@ fun WorkoutSummaryScreen(
                     onClick = {
                         val text = buildString {
                             appendLine("💪 TrackSelf — ${session.templateName}")
-                            appendLine("Volume total : ${comparison.formattedTonnage} (${comparison.funLabel})")
+                            appendLine(
+                                if (noLoad != null) {
+                                    "${noLoad.label} : ${noLoad.amount} ${noLoad.unit}"
+                                } else {
+                                    "Volume total : ${comparison.formattedTonnage} (${comparison.funLabel})"
+                                }
+                            )
                             appendLine("⏱ ${FormatUtils.formatDurationShort(session.durationSeconds)} · ${session.totalSets} séries · ${session.exerciseCount} exercices")
                             if (data.progressedExercises.isNotEmpty()) {
                                 appendLine("\n🔥 En progrès :")

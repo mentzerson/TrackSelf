@@ -207,7 +207,7 @@ fun TrackSelfRoot(
     val requestInstallPermission: () -> Unit = {
         Toast.makeText(
             context,
-            "Autorise l'installation d'applications inconnues pour TrackSelf, puis appuie sur « Installer maintenant ».",
+            "Autorise l'installation d'applications inconnues pour TrackSelf, puis appuie sur « Installer ».",
             Toast.LENGTH_LONG
         ).show()
         runCatching {
@@ -434,7 +434,7 @@ fun TrackSelfRoot(
                         templateId = id,
                         allExercises = exercises,
                         repository = container.repository,
-                        onDone = { navController.popBackStack() }
+                        onDone = { navController.safePopWhenResumed(entry) }
                     )
                 }
             }
@@ -470,7 +470,7 @@ fun TrackSelfRoot(
                     ActiveWorkoutScreen(
                         templateId = templateId,
                         repository = container.repository,
-                        onCancel = { navController.popBackStack() },
+                        onCancel = { navController.safePopWhenResumed(entry) },
                         onFinished = { sessionId ->
                             navController.navigate("workout_summary/$sessionId") {
                                 popUpTo(Routes.MAIN) { inclusive = false }
@@ -501,7 +501,7 @@ fun TrackSelfRoot(
                     WorkoutSummaryScreen(
                         sessionId = sessionId,
                         repository = container.repository,
-                        onClose = { navController.popBackStack() }
+                        onClose = { navController.safePopWhenResumed(entry) }
                     )
                 }
             }
@@ -520,7 +520,7 @@ fun TrackSelfRoot(
                         checkInId = id,
                         latestWeight = latestWeight,
                         repository = container.repository,
-                        onDone = { navController.popBackStack() }
+                        onDone = { navController.safePopWhenResumed(entry) }
                     )
                 }
             }
@@ -530,7 +530,7 @@ fun TrackSelfRoot(
     Box(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
                     CompareCheckInsScreen(
                         checkIns = checkIns,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.safePopBackStack() }
                     )
                 }
             }
@@ -541,7 +541,7 @@ fun TrackSelfRoot(
                     ExerciseLibraryScreen(
                         exercises = exercises,
                         repository = container.repository,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.safePopBackStack() }
                     )
                 }
             }
@@ -565,7 +565,7 @@ fun TrackSelfRoot(
                         repository = container.repository,
                         onRequestHealthPermissions = onRequestHealthPermissions,
                         onOpenHealthConnectSettings = onOpenHealthConnectSettings,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.safePopBackStack() }
                     )
                 }
             }

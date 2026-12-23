@@ -14,6 +14,7 @@ import com.trackself.app.data.db.WorkoutSetLogEntity
 import com.trackself.app.data.db.WorkoutTemplateEntity
 import com.trackself.app.data.db.WorkoutTemplateWithExercises
 import com.trackself.app.data.health.HealthConnectManager
+import com.trackself.app.data.health.SyncedWeightEntry
 import com.trackself.app.util.serializePerSetReps
 import com.trackself.app.workout.ProgressiveOverloadResult
 import kotlinx.coroutines.flow.Flow
@@ -58,6 +59,30 @@ data class TemplateExerciseDraft(
     val note: String = "",
     val localKey: Long = 0L
 )
+
+/** Rest saved in a template. 0 means "Désactivé" and must be kept as is. */
+internal fun templateRestSeconds(isCardio: Boolean, restSeconds: Int): Int =
+    if (isCardio) 0 else restSeconds.coerceIn(0, 600)
+
+/**
+ * Latest weigh-in of each day of [entries] without any local weight yet. [daysWithWeight] covers
+ * both quick weigh-ins and full check-ins.
+ */
+internal fun selectWeighInsToImport(
+    entries: List<SyncedWeightEntry>,
+    daysWithWeight: Set<Long>
+): List<BodyCheckInEntity> = entries
+    .groupBy { it.date.toEpochDay() }
+    .filterKeys { it !in daysWithWeight }
+    .map { (epochDay, dayEntries) ->
+        val latest = dayEntries.maxBy { it.recordedAt }
+        BodyCheckInEntity(
+            dateEpochDay = epochDay,
+            createdAt = latest.recordedAt,
+            isFullBilan = false,
+            weightKg = (latest.weightKg * 10.0).roundToInt() / 10.0
+        )
+    }
 
 class TrackSelfRepository(
     private val db: TrackSelfDatabase,
@@ -110,6 +135,14 @@ class TrackSelfRepository(
 
     suspend fun deleteExercise(exercise: ExerciseEntity) = exerciseDao.delete(exercise)
 
+    /** Templates, archived ones included, that lose this exercise if it is deleted. */
+    suspend fun getTemplateNamesUsingExercise(exerciseId: Long): List<String> {
+        val templateIds = templateDao.getAllTemplateExercises()
+            .filter { it.exerciseId == exerciseId }
+            .mapTo(hashSetOf()) { it.templateId }
+        return templateDao.getAllTemplates().filter { it.id in templateIds }.map { it.name }
+    }
+
     suspend fun saveExerciseNote(exerciseId: Long, note: String) {
         exerciseDao.updateLastNote(exerciseId, note.trim())
     }
@@ -156,7 +189,7 @@ class TrackSelfRepository(
                 sortOrder = idx,
                 targetSets = clampedSets,
                 targetRepRange = resolvedRepRange,
-                restSeconds = if (draft.isCardio) 0 else draft.restSeconds.coerceIn(15, 600)
+                restSeconds = templateRestSeconds(draft.isCardio, draft.restSeconds)
             )
         }
         templateDao.insertTemplateExercises(links)
@@ -223,7 +256,7 @@ class TrackSelfRepository(
                     sortOrder = idx,
                     targetSets = clampedSets,
                     targetRepRange = resolvedRepRange,
-                    restSeconds = if (draft.isCardio) 0 else draft.restSeconds.coerceIn(0, 600)
+                    restSeconds = templateRestSeconds(draft.isCardio, draft.restSeconds)
                 )
             }
             if (links.isNotEmpty()) {
@@ -647,25 +680,13 @@ class TrackSelfRepository(
             if (snapshot.canReadWeight) {
                 val weights = healthConnect.readRecentWeights(days)
                 if (weights.isNotEmpty()) {
-                    val groupedByDay = weights.groupBy { it.date.toEpochDay() }
-                    val minDay = groupedByDay.keys.min()
-                    val maxDay = groupedByDay.keys.max()
+                    val minDay = weights.minOf { it.date.toEpochDay() }
+                    val maxDay = weights.maxOf { it.date.toEpochDay() }
                     db.withTransaction {
-                        val existingDays = checkInDao.getDailyWeighInsInRange(minDay, maxDay)
-                            .mapTo(hashSetOf()) { it.dateEpochDay }
-                        val toInsert = ArrayList<BodyCheckInEntity>()
-                        for ((epochDay, entries) in groupedByDay) {
-                            if (epochDay in existingDays) continue
-                            val latest = entries.maxByOrNull { it.recordedAt } ?: continue
-                            toInsert.add(
-                                BodyCheckInEntity(
-                                    dateEpochDay = epochDay,
-                                    createdAt = latest.recordedAt,
-                                    isFullBilan = false,
-                                    weightKg = (latest.weightKg * 10.0).roundToInt() / 10.0
-                                )
-                            )
-                        }
+                        val toInsert = selectWeighInsToImport(
+                            entries = weights,
+                            daysWithWeight = checkInDao.getDaysWithWeightInRange(minDay, maxDay).toSet()
+                        )
                         if (toInsert.isNotEmpty()) {
                             checkInDao.insertAll(toInsert)
                             syncedAny = true

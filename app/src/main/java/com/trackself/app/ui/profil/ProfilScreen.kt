@@ -1,6 +1,7 @@
 package com.trackself.app.ui.profil
 
 import com.trackself.app.ui.components.TrackSelfIcons
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -62,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -169,18 +171,11 @@ fun ProfilScreen(
         }
     }
 
+    var pendingImportUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            backupManager.launchImport(uri) { res ->
-                val msg = res.fold(
-                    onSuccess = { "Sauvegarde restaurée ($it éléments) !" },
-                    onFailure = { "Erreur import : ${it.localizedMessage}" }
-                )
-                Toast.makeText(appContext, msg, Toast.LENGTH_LONG).show()
-            }
-        }
+        if (uri != null) pendingImportUri = uri
     }
 
     LazyColumn(
@@ -576,6 +571,42 @@ fun ProfilScreen(
         SamsungHealthImportLauncherDialog(
             onDismiss = { showSamsungStepsImportDialog = false },
             repository = repository
+        )
+    }
+
+    // Restore confirmation: nothing is read or replaced before it
+    pendingImportUri?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingImportUri = null },
+            containerColor = colors.card,
+            title = { Text("Restaurer cette sauvegarde ?", color = colors.textPrimary) },
+            text = {
+                Text(
+                    "Toutes tes données actuelles (séances, modèles, exercices, pesées, bilans et pas) seront remplacées par celles du fichier. Cette action est irréversible.",
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingImportUri = null
+                        backupManager.launchImport(uri) { res ->
+                            val msg = res.fold(
+                                onSuccess = { "Sauvegarde restaurée ($it éléments) !" },
+                                onFailure = { "Erreur import : ${it.localizedMessage}" }
+                            )
+                            Toast.makeText(appContext, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                ) {
+                    Text("Restaurer", color = colors.danger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportUri = null }) {
+                    Text("Annuler", color = colors.textSecondary)
+                }
+            }
         )
     }
 

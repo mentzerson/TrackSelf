@@ -3,6 +3,7 @@ package com.trackself.app.data.health
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
@@ -60,6 +61,16 @@ data class HealthPermissionsSnapshot(
     val hasAnyRead: Boolean
         get() = canReadSteps || canReadSleep || canReadWeight
 }
+
+/**
+ * Drops what this very app wrote to Health Connect. [ownPackageName] must be the runtime package:
+ * Release and Debug share Health Connect on the same phone.
+ */
+internal fun <T> excludeOwnRecords(
+    records: List<T>,
+    ownPackageName: String,
+    originOf: (T) -> String
+): List<T> = records.filterNot { originOf(it) == ownPackageName }
 
 internal fun mergeIntervalsMinutes(intervals: List<Pair<Long, Long>>): Long {
     val valid = intervals
@@ -521,7 +532,10 @@ class HealthConnectManager(private val context: Context) {
                     timeRangeFilter = TimeRangeFilter.between(start, end)
                 )
             )
-            response.records.map { record ->
+            // A weigh-in deleted in TrackSelf must not come back from our own copy
+            excludeOwnRecords(response.records, context.packageName) {
+                it.metadata.dataOrigin.packageName
+            }.map { record ->
                 SyncedWeightEntry(
                     date = record.time.atZone(zone).toLocalDate(),
                     weightKg = record.weight.inKilograms,
@@ -555,8 +569,11 @@ class HealthConnectManager(private val context: Context) {
     }
 
     fun openHealthConnectSettingsIntent(): Intent {
+        // The action depends on the Android version: Health Connect is a system module since Android 14
+        val settingsIntent = Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)
+        // No Play Store fallback there, and package visibility could hide the system screen
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return settingsIntent
         return try {
-            val settingsIntent = Intent("androidx.health.ACTION_HEALTH_CONNECT_SETTINGS")
             if (settingsIntent.resolveActivity(context.packageManager) != null) {
                 settingsIntent
             } else {

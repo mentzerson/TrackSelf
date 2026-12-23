@@ -62,6 +62,8 @@ import com.trackself.app.ui.components.ScreenTitleHeader
 import com.trackself.app.ui.components.TrackSelfCard
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
 import com.trackself.app.util.FormatUtils
+import com.trackself.app.util.formatSessionLoad
+import com.trackself.app.util.formatSetPerformance
 import kotlinx.coroutines.launch
 
 internal sealed interface HistoryFilter {
@@ -289,7 +291,9 @@ fun HistoriqueTab(
                         val s = item.session
                         val isArchivedSession = s.templateId != null && s.templateId in archivedTemplateIds
                         val isExpanded = expandedId == s.id
-                        val tonnage = remember(s.totalVolumeKg) { FormatUtils.tonnageComparison(s.totalVolumeKg) }
+                        val sessionLoad = remember(s.totalVolumeKg, item.sets) {
+                            formatSessionLoad(s.totalVolumeKg, item.sets)
+                        }
 
                         val chevronRotation by animateFloatAsState(
                             targetValue = if (isExpanded) 180f else 0f,
@@ -338,7 +342,7 @@ fun HistoriqueTab(
                                         color = colors.textSecondary
                                     )
                                     Text(
-                                        text = "${tonnage.formattedTonnage} · ${s.totalSets} séries · ${s.exerciseCount} exos",
+                                        text = "$sessionLoad · ${s.totalSets} séries · ${s.exerciseCount} exos",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = colors.emerald
                                     )
@@ -368,9 +372,8 @@ fun HistoriqueTab(
                                         item.sets
                                             .groupBy { it.exerciseName }
                                             .map { (exName, exSets) ->
-                                                exName to exSets.sortedBy { it.setNumber }.joinToString("  ·  ") {
-                                                    "${FormatUtils.formatWeight(it.weightKg)} kg × ${it.reps}"
-                                                }
+                                                exName to exSets.sortedBy { it.setNumber }
+                                                    .joinToString("  ·  ") { formatSetPerformance(it) }
                                             }
                                     }
                                     groupedFormatted.forEach { (exName, formattedSets) ->

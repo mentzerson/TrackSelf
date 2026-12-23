@@ -110,6 +110,29 @@ class GitHubUpdateManagerTest {
         assertNull(selectBestApkAsset(listOf(nonApk, untrustedApk)))
     }
 
+    /** Same behaviour as `JSONObject.NULL`, whose toString() is "null". */
+    private object JsonNull {
+        override fun toString() = "null"
+    }
+
+    @Test
+    fun explicitJsonNullIsNeverRenderedAsText() {
+        assertEquals("", cleanJsonString(JsonNull))
+        assertEquals("", cleanJsonString(null))
+        assertEquals("TrackSelf v1.1.0", cleanJsonString("  TrackSelf v1.1.0 "))
+    }
+
+    @Test
+    fun autoCheckIsDueAfterTheCooldownOrAClockJump() {
+        val now = 1_800_000_000_000L
+        val cooldown = GitHubUpdateManager.AUTO_CHECK_COOLDOWN_MS
+        assertTrue(isAutoCheckDue(lastCheckedAt = 0L, now = now))
+        assertFalse(isAutoCheckDue(lastCheckedAt = now - 1L, now = now))
+        assertFalse(isAutoCheckDue(lastCheckedAt = now, now = now))
+        assertTrue(isAutoCheckDue(lastCheckedAt = now - cooldown, now = now))
+        assertTrue(isAutoCheckDue(lastCheckedAt = now + 1L, now = now))
+    }
+
     @Test
     fun changelogContainsInitialReleaseEntry() {
         assertTrue(AppChangelog.entries.isNotEmpty())

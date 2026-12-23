@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -120,6 +121,9 @@ private fun normalizeMoodTag(raw: String): String {
     return moodOptions.firstOrNull { trimmed in it.legacyAliases }?.storedValue ?: trimmed
 }
 
+/** A blank field means "no weight": the grey placeholder is only a hint, never saved. */
+internal fun parseCheckInWeight(input: String): Double? = input.trim().replace(",", ".").toDoubleOrNull()
+
 @Composable
 fun CheckInEditorScreen(
     checkInId: Long?,
@@ -174,7 +178,8 @@ fun CheckInEditorScreen(
                     existingWeightValue = c.weightKg
                     if (!hasHydratedFromDb) {
                         epochDay = c.dateEpochDay
-                        weight = ""
+                        // Real value, not a hint: a blank field would erase it on save
+                        weight = c.weightKg?.let { FormatUtils.formatWeightInput(it) }.orEmpty()
                         photoFront = c.photoFrontPath
                         photoSide = c.photoSidePath
                         photoBack = c.photoBackPath
@@ -239,9 +244,8 @@ fun CheckInEditorScreen(
         }
     }
 
-    fun parseDec(s: String): Double? = s.trim().replace(",", ".").toDoubleOrNull()
-
     Scaffold(
+        modifier = Modifier.imePadding(),
         containerColor = colors.background,
         bottomBar = {
             Column(
@@ -296,7 +300,6 @@ fun CheckInEditorScreen(
                                 isSaving = true
                                 scope.launch {
                                     try {
-                                        val resolvedWeight = parseDec(weight.ifBlank { weightPlaceholder })
                                         val base = existingCheckIn
                                         val entity = (base ?: BodyCheckInEntity(
                                             id = checkInId ?: 0L,
@@ -307,7 +310,7 @@ fun CheckInEditorScreen(
                                             dateEpochDay = epochDay,
                                             createdAt = System.currentTimeMillis(),
                                             isFullBilan = true,
-                                            weightKg = resolvedWeight,
+                                            weightKg = parseCheckInWeight(weight),
                                             photoFrontPath = photoFront,
                                             photoSidePath = photoSide,
                                             photoBackPath = photoBack,
