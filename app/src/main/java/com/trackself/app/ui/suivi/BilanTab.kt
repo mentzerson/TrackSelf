@@ -79,6 +79,7 @@ import coil.request.ImageRequest
 import com.trackself.app.data.db.BodyCheckInEntity
 import com.trackself.app.data.repository.TrackSelfRepository
 import com.trackself.app.ui.components.ChartPoint
+import com.trackself.app.ui.components.ChartSelectionState
 import com.trackself.app.ui.components.PillFilterChip
 import com.trackself.app.ui.components.ScreenTitleHeader
 import com.trackself.app.ui.components.SegmentedBar
@@ -102,11 +103,12 @@ import kotlin.math.roundToInt
 private data class EvolutionMetric(
     val label: String,
     val unit: String,
+    val isWeight: Boolean = false,
     val extractor: (BodyCheckInEntity) -> Double?
 )
 
 private val evolutionMetrics = listOf(
-    EvolutionMetric("Poids", "kg") { it.weightKg },
+    EvolutionMetric("Poids", "kg", isWeight = true) { it.weightKg },
     EvolutionMetric("Cou", "cm") { it.neckCm },
     EvolutionMetric("Tour épaules", "cm") { it.shouldersCm },
     EvolutionMetric("Tour de poitrine", "cm") { it.chestCm },
@@ -143,6 +145,38 @@ private fun BodyCheckInEntity.measurementCount(): Int = listOfNotNull(
     thighRightCm,
     calvesCm
 ).size
+
+/** Points of the "Évolution" chart, oldest first. [window] only applies to the weight. */
+private fun buildEvolutionPoints(
+    checkIns: List<BodyCheckInEntity>,
+    metric: EvolutionMetric,
+    window: WeightChartWindow,
+    today: LocalDate
+): List<ChartPoint> {
+    if (!metric.isWeight) {
+        return checkIns
+            .sortedBy { it.dateEpochDay }
+            .mapNotNull { item ->
+                val v = metric.extractor(item) ?: return@mapNotNull null
+                ChartPoint(
+                    label = FormatUtils.formatShortDate(item.dateEpochDay),
+                    value = v,
+                    note = item.feelingsNote
+                )
+            }
+    }
+    val entries = weighInsInWindow(dailyWeighIns(checkIns, today), window)
+    if (entries.isEmpty()) return emptyList()
+    val spanDays = entries.last().dateEpochDay - entries.first().dateEpochDay
+    return entries.map { item ->
+        ChartPoint(
+            label = FormatUtils.formatShortDate(item.dateEpochDay),
+            value = item.weightKg!!,
+            note = item.feelingsNote,
+            axisLabel = formatWeightAxisDate(item.dateEpochDay, spanDays)
+        )
+    }
+}
 
 /**
  * BILAN PERSONNEL tab:
@@ -213,6 +247,7 @@ fun BilanTab(
     onOpenNewBilan: () -> Unit,
     onEditBilan: (Long) -> Unit,
     onCompareBilans: () -> Unit,
+    evolutionChartSelection: ChartSelectionState,
     isActivePage: Boolean = true
 ) {
     val colors = TrackSelfThemeTokens.colors
@@ -222,7 +257,12 @@ fun BilanTab(
     var modeIndex by remember { mutableIntStateOf(0) } // 0 = Journal, 1 = Évolution
     var filterIndex by remember { mutableIntStateOf(0) } // 0 = Poids, 1 = Bilans, 2 = Mensurations
     var selectedMetricIdx by remember { mutableIntStateOf(0) }
+    val weightWindowState = remember { mutableStateOf(WeightChartWindow.ALL) }
     var expandedId by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(isActivePage) {
+        if (!isActivePage) evolutionChartSelection.clear()
+    }
 
     var showWeighInDialog by remember { mutableStateOf(false) }
     var editingWeighIn by remember { mutableStateOf<BodyCheckInEntity?>(null) }
@@ -266,18 +306,6 @@ fun BilanTab(
     }
 
     val selectedMetric = evolutionMetrics[selectedMetricIdx]
-    val evolutionChartPoints = remember(checkIns, selectedMetricIdx) {
-        checkIns
-            .sortedBy { it.dateEpochDay }
-            .mapNotNull { item ->
-                val v = selectedMetric.extractor(item) ?: return@mapNotNull null
-                ChartPoint(
-                    label = FormatUtils.formatShortDate(item.dateEpochDay),
-                    value = v,
-                    note = item.feelingsNote
-                )
-            }
-    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -873,7 +901,6 @@ fun BilanTab(
         } else {
             // ÉVOLUTION view (Screenshot 101658)
             val metric = selectedMetric
-            val chartPoints = evolutionChartPoints
 
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -888,7 +915,13 @@ fun BilanTab(
             }
 
             item {
+                // Read here so that changing the window only recomposes the two weight cards
+                val window = weightWindowState.value
+                val chartPoints = remember(checkIns, metric, window, today) {
+                    buildEvolutionPoints(checkIns, metric, window, today)
+                }
                 val lastVal = chartPoints.lastOrNull()?.value
+                val windowLabel = window.headerLabel?.takeIf { metric.isWeight }
                 TrackSelfCard(contentPadding = PaddingValues(18.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -909,7 +942,8 @@ fun BilanTab(
                             Column {
                                 Text(metric.label, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                                 Text(
-                                    "${chartPoints.size} mesure${if (chartPoints.size > 1) "s" else ""}",
+                                    "${chartPoints.size} mesure${if (chartPoints.size > 1) "s" else ""}" +
+                                        windowLabel?.let { " · $it" }.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.textSecondary
                                 )
@@ -938,9 +972,10 @@ fun BilanTab(
                             Spacer(Modifier.width(6.dp))
                             IconButton(
                                 onClick = {
+                                    val fullHistory = buildEvolutionPoints(checkIns, metric, WeightChartWindow.ALL, today)
                                     val shareText = buildString {
                                         appendLine("📈 TrackSelf — Évolution ${metric.label}")
-                                        chartPoints.takeLast(10).forEach {
+                                        fullHistory.takeLast(10).forEach {
                                             appendLine("• ${it.label} : ${FormatUtils.formatWeight(it.value)} ${metric.unit}")
                                         }
                                     }
@@ -961,21 +996,27 @@ fun BilanTab(
                     SmoothLineChart(
                         points = chartPoints,
                         lineColor = colors.accent,
-                        unitSuffix = metric.unit
+                        unitSuffix = metric.unit,
+                        selectionState = evolutionChartSelection,
+                        morphWindowChanges = metric.isWeight
                     )
                 }
             }
 
-            if (metric.label == "Poids") {
+            if (metric.isWeight) {
                 item {
-                    val todayDate = remember { LocalDate.now() }
-                    val weightTrends = remember(checkIns, todayDate) {
-                        computeWeightTrends(checkIns = checkIns, referenceDate = todayDate)
+                    val weightTrends = remember(checkIns, today) {
+                        computeWeightTrends(checkIns = checkIns, referenceDate = today)
                     }
                     WeightTrendsCard(
                         summary = weightTrends,
                         isToday = true,
-                        selectedDate = todayDate
+                        selectedDate = today,
+                        activeWindow = weightWindowState.value,
+                        onWindowClick = { tapped ->
+                            evolutionChartSelection.clear()
+                            weightWindowState.value = weightWindowState.value.afterTap(tapped)
+                        }
                     )
                 }
             }

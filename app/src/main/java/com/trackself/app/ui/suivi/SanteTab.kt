@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -512,24 +515,14 @@ internal fun computeWeightTrends(
     referenceDate: LocalDate
 ): WeightTrendSummary {
     val refEpochDay = referenceDate.toEpochDay()
-    val dailyEntries = checkIns
-        .asSequence()
-        .filter { it.weightKg != null && it.dateEpochDay <= refEpochDay }
-        .groupBy { it.dateEpochDay }
-        .values
-        .map { it.first() }
-        .sortedBy { it.dateEpochDay }
+    val dailyEntries = dailyWeighIns(checkIns, referenceDate)
 
     val selectedDayWeight = dailyEntries.firstOrNull { it.dateEpochDay == refEpochDay }?.weightKg
     val latest = dailyEntries.lastOrNull()
 
     fun deltaForWindow(windowDays: Long): Double? {
-        if (dailyEntries.size < 2 || latest == null) return null
-        val cutoff = latest.dateEpochDay - windowDays
-        val baseline = dailyEntries.lastOrNull { it.dateEpochDay <= cutoff }
-            ?: dailyEntries.firstOrNull { it.dateEpochDay < latest.dateEpochDay }
-            ?: return null
-        return latest.weightKg!! - baseline.weightKg!!
+        val baseline = weightWindowBaseline(dailyEntries, windowDays) ?: return null
+        return latest!!.weightKg!! - baseline.weightKg!!
     }
 
     val deltaAllTime = if (dailyEntries.size >= 2 && latest != null) {
@@ -553,7 +546,9 @@ internal fun computeWeightTrends(
 internal fun WeightTrendsCard(
     summary: WeightTrendSummary,
     isToday: Boolean,
-    selectedDate: LocalDate
+    selectedDate: LocalDate,
+    activeWindow: WeightChartWindow,
+    onWindowClick: (WeightChartWindow) -> Unit
 ) {
     val colors = TrackSelfThemeTokens.colors
     val dayLabel = if (isToday) {
@@ -603,20 +598,22 @@ internal fun WeightTrendsCard(
         )
 
         val tiles = listOf(
-            "EN 7 JOURS" to summary.delta7Days,
-            "EN 30 JOURS" to summary.delta30Days,
-            "EN 90 JOURS" to summary.delta90Days,
-            "AU TOTAL" to summary.deltaAllTime
+            WeightChartWindow.WEEK to summary.delta7Days,
+            WeightChartWindow.MONTH to summary.delta30Days,
+            WeightChartWindow.QUARTER to summary.delta90Days,
+            WeightChartWindow.ALL to summary.deltaAllTime
         )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            tiles.forEach { (periodLabel, delta) ->
+            tiles.forEach { (window, delta) ->
                 WeightTrendTile(
-                    periodLabel = periodLabel,
+                    periodLabel = window.tileLabel,
                     delta = delta,
+                    selected = window == activeWindow,
+                    onClick = { onWindowClick(window) },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -628,9 +625,28 @@ internal fun WeightTrendsCard(
 private fun WeightTrendTile(
     periodLabel: String,
     delta: Double?,
+    selected: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = TrackSelfThemeTokens.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(17.dp)
+    val surfaceColor by animateColorAsState(
+        targetValue = if (selected) colors.accentSoft else colors.accentSoft.copy(alpha = 0f),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "weightTrendTileSurface"
+    )
+    val outlineColor by animateColorAsState(
+        targetValue = if (selected) colors.accent else colors.accent.copy(alpha = 0f),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "weightTrendTileOutline"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (selected) colors.textPrimary else colors.textSecondary,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "weightTrendTileLabel"
+    )
     val isGain = delta != null && delta > 0.05
     val isLoss = delta != null && delta < -0.05
 
@@ -658,7 +674,19 @@ private fun WeightTrendTile(
     }
 
     Column(
-        modifier = modifier,
+        modifier = modifier
+            .pressScale(pressedScale = 0.95f, interactionSource = interactionSource)
+            .clip(shape)
+            .background(surfaceColor)
+            .border(1.5.dp, outlineColor, shape)
+            .selectable(
+                selected = selected,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick
+            )
+            .padding(start = 3.dp, end = 3.dp, top = 3.dp, bottom = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -684,7 +712,7 @@ private fun WeightTrendTile(
             fontSize = 10.sp,
             lineHeight = 13.sp,
             fontWeight = FontWeight.SemiBold,
-            color = colors.textSecondary,
+            color = labelColor,
             textAlign = TextAlign.Center,
             maxLines = 2
         )

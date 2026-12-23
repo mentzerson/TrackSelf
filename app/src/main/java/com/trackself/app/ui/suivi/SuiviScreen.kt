@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,7 +27,9 @@ import com.trackself.app.data.db.WorkoutSessionWithSets
 import com.trackself.app.data.db.WorkoutTemplateWithExercises
 import com.trackself.app.data.prefs.UserPrefsState
 import com.trackself.app.data.repository.TrackSelfRepository
+import com.trackself.app.ui.components.ChartSelectionState
 import com.trackself.app.ui.components.SegmentedBar
+import com.trackself.app.ui.components.dismissChartSelectionOnOutsidePress
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
 
 @Composable
@@ -50,11 +53,13 @@ fun SuiviScreen(
 ) {
     val colors = TrackSelfThemeTokens.colors
     var selectedSubTab by rememberSaveable { mutableIntStateOf(0) }
+    val evolutionChartSelection = remember { ChartSelectionState() }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
+            .dismissChartSelectionOnOutsidePress(evolutionChartSelection)
     ) {
         SegmentedBar(
             items = listOf("Santé", "Bilan", "Progrès", "Historique"),
@@ -97,6 +102,7 @@ fun SuiviScreen(
                     onOpenNewBilan = onOpenNewBilan,
                     onEditBilan = onEditBilan,
                     onCompareBilans = onCompareBilans,
+                    evolutionChartSelection = evolutionChartSelection,
                     isActivePage = isActivePage
                 )
                 2 -> ProgresTab(

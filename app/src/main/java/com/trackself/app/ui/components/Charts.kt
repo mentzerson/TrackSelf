@@ -51,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -68,6 +69,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -76,6 +78,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -312,7 +315,8 @@ fun SevenDayMiniBars(
 data class ChartPoint(
     val label: String,
     val value: Double,
-    val note: String = ""
+    val note: String = "",
+    val axisLabel: String = label
 )
 
 data class HeatmapDayTooltip(
@@ -1057,13 +1061,19 @@ private fun computeNiceIntegerStep(maxVal: Double): Int {
 
 private data class LineChartSeriesSnapshot(
     val points: List<ChartPoint>,
-    val minVal: Double,
-    val maxVal: Double,
-    val span: Double,
+    val bounds: LineChartBounds,
     val lineColor: Color,
     val showPoints: Boolean,
     val isAreaFocus: Boolean
-)
+) {
+    val dotScale: Float get() = lineDotScale(points.size, zoomScale = 1f)
+
+    fun viewport(): LineChartViewport = lineChartViewport(bounds, points.size, dotScale)
+}
+
+/** Dots are slightly smaller on dense series. */
+private fun lineDotScale(count: Int, zoomScale: Float): Float =
+    if (count > 10 && zoomScale < 1.5f) 0.8f else 1f
 
 private class LineSeriesGeometryCache {
     var snapshot: LineChartSeriesSnapshot? = null
@@ -1078,6 +1088,29 @@ private class LineSeriesGeometryCache {
     val fillPath: Path = Path()
     var fillBrush: Brush? = null
     var strokeStyle: Stroke? = null
+
+    // Reused on every frame of a window morph
+    private val morphStrokePath: Path = Path()
+    private val morphFillPath: Path = Path()
+    private val morphMatrix: Matrix = Matrix()
+
+    /** Transforms the cached geometry, so a morph never rebuilds the curve nor distorts its stroke. */
+    fun morphPaths(transform: LineSeriesTransform, height: Float): Pair<Path, Path> {
+        morphMatrix.reset()
+        morphMatrix.values[Matrix.ScaleX] = transform.scaleX
+        morphMatrix.values[Matrix.ScaleY] = transform.scaleY
+        morphMatrix.values[Matrix.TranslateX] = transform.translateX
+        morphMatrix.values[Matrix.TranslateY] = transform.translateY
+        morphStrokePath.reset()
+        morphStrokePath.addPath(strokePath)
+        morphStrokePath.transform(morphMatrix)
+        morphFillPath.reset()
+        morphFillPath.addPath(morphStrokePath)
+        morphFillPath.lineTo(transform.map(offsets.last()).x, height)
+        morphFillPath.lineTo(transform.map(offsets.first()).x, height)
+        morphFillPath.close()
+        return morphStrokePath to morphFillPath
+    }
 
     fun ensure(
         snapshot: LineChartSeriesSnapshot,
@@ -1101,7 +1134,7 @@ private class LineSeriesGeometryCache {
         val computed = List(n) { idx ->
             val p = snapshot.points[idx]
             val x = pointScreenX(idx, n, width, zoomScale, panOffsetPx)
-            val normalizedY = ((p.value - snapshot.minVal) / snapshot.span).toFloat().coerceIn(0f, 1f)
+            val normalizedY = ((p.value - snapshot.bounds.min) / snapshot.bounds.span).toFloat().coerceIn(0f, 1f)
             val y = height - (normalizedY * height)
             Offset(x, y)
         }
@@ -1149,7 +1182,9 @@ private fun DrawScope.drawLineSeries(
     panOffsetPx: Float,
     revealRight: Float,
     layerAlpha: Float,
-    cache: LineSeriesGeometryCache
+    cache: LineSeriesGeometryCache,
+    transform: LineSeriesTransform? = null,
+    dotScale: Float = lineDotScale(snapshot.points.size, zoomScale)
 ): List<Offset> {
     val width = size.width
     val height = size.height
@@ -1169,21 +1204,27 @@ private fun DrawScope.drawLineSeries(
     if (offsets.size >= 2) {
         val fillBrush = cache.fillBrush!!
         val strokeStyle = cache.strokeStyle!!
+        val (strokePath, fillPath) = if (transform != null) {
+            cache.morphPaths(transform, height)
+        } else {
+            cache.strokePath to cache.fillPath
+        }
         if (revealRight < width - 0.5f) {
             clipRect(left = 0f, top = 0f, right = revealRight, bottom = height) {
-                drawPath(path = cache.fillPath, brush = fillBrush, alpha = layerAlpha)
-                drawPath(path = cache.strokePath, color = overrideLineColor, alpha = layerAlpha, style = strokeStyle)
+                drawPath(path = fillPath, brush = fillBrush, alpha = layerAlpha)
+                drawPath(path = strokePath, color = overrideLineColor, alpha = layerAlpha, style = strokeStyle)
             }
         } else {
-            drawPath(path = cache.fillPath, brush = fillBrush, alpha = layerAlpha)
-            drawPath(path = cache.strokePath, color = overrideLineColor, alpha = layerAlpha, style = strokeStyle)
+            drawPath(path = fillPath, brush = fillBrush, alpha = layerAlpha)
+            drawPath(path = strokePath, color = overrideLineColor, alpha = layerAlpha, style = strokeStyle)
         }
     }
 
     if (snapshot.showPoints || offsets.size == 1) {
-        val outerRadius = if (offsets.size > 10 && zoomScale < 1.5f) 4.dp.toPx() else 5.dp.toPx()
-        val innerRadius = if (offsets.size > 10 && zoomScale < 1.5f) 2.75.dp.toPx() else 3.5.dp.toPx()
-        offsets.forEach { pt ->
+        val outerRadius = 5.dp.toPx() * dotScale
+        val innerRadius = 3.5.dp.toPx() * dotScale
+        offsets.forEach { base ->
+            val pt = transform?.map(base) ?: base
             if (pt.x < -outerRadius || pt.x > width + outerRadius) return@forEach
             val reached = pt.x <= revealRight + 2f
             val dotAlpha = (if (reached) 1f else 0.35f) * layerAlpha
@@ -1206,6 +1247,9 @@ private fun DrawScope.drawLineSeries(
 /**
  * Clean, lightweight Compose Canvas line chart matching the Évolution screen in Screenshot 101658,
  * with optional area-only mode and interactive touch tooltip for "Heures d'entraînement".
+ *
+ * Hoist [selectionState] to close the tooltip from outside the chart. With [morphWindowChanges],
+ * switching between two windows of the same history zooms smoothly instead of crossfading.
  */
 @Composable
 fun SmoothLineChart(
@@ -1214,7 +1258,9 @@ fun SmoothLineChart(
     modifier: Modifier = Modifier,
     unitSuffix: String = "",
     showPoints: Boolean = true,
-    enableTouchTooltip: Boolean = true
+    enableTouchTooltip: Boolean = true,
+    selectionState: ChartSelectionState = remember { ChartSelectionState() },
+    morphWindowChanges: Boolean = false
 ) {
     val colors = TrackSelfThemeTokens.colors
     val density = LocalDensity.current
@@ -1237,27 +1283,17 @@ fun SmoothLineChart(
 
     val gridSteps = 4
     val isAreaFocus = !showPoints || enableTouchTooltip
-    val chartBounds = remember(points) {
-        val rMin = points.minOf { it.value }
-        val rMax = points.maxOf { it.value }
-        val paddingRange = if (rMax == rMin) (rMax * 0.05).coerceAtLeast(1.0) else (rMax - rMin) * 0.2
-        val mn = (rMin - paddingRange).coerceAtLeast(0.0)
-        val mx = rMax + paddingRange
-        val sp = (mx - mn).coerceAtLeast(0.1)
-        val labels = (0..gridSteps).map { idx -> mx - (sp * idx / gridSteps) }
-        Triple(mn, mx, Pair(sp, labels))
+    val chartBounds = remember(points) { computeLineChartBounds(points.map { it.value }) }
+    val minVal = chartBounds.min
+    val span = chartBounds.span
+    val yLabels = remember(chartBounds) {
+        (0..gridSteps).map { idx -> chartBounds.max - (chartBounds.span * idx / gridSteps) }
     }
-    val minVal = chartBounds.first
-    val maxVal = chartBounds.second
-    val span = chartBounds.third.first
-    val yLabels = chartBounds.third.second
 
-    val incomingSnapshot = remember(points, minVal, maxVal, span, lineColor, showPoints, isAreaFocus) {
+    val incomingSnapshot = remember(points, chartBounds, lineColor, showPoints, isAreaFocus) {
         LineChartSeriesSnapshot(
             points = points,
-            minVal = minVal,
-            maxVal = maxVal,
-            span = span,
+            bounds = chartBounds,
             lineColor = lineColor,
             showPoints = showPoints,
             isAreaFocus = isAreaFocus
@@ -1270,6 +1306,7 @@ fun SmoothLineChart(
     var hasPlayedInitialReveal by remember { mutableStateOf(false) }
     val revealProgress = remember { Animatable(0f) }
     val crossfadeProgress = remember { Animatable(1f) }
+    var morph by remember { mutableStateOf<LineChartMorph?>(null) }
     LaunchedEffect(points, unitSuffix) {
         if (!hasPlayedInitialReveal) {
             hasPlayedInitialReveal = true
@@ -1281,7 +1318,26 @@ fun SmoothLineChart(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing)
             )
+        } else if (morphWindowChanges && canMorphBetween(activeSnapshot.points, points)) {
+            // Draw the longest window during the whole zoom: it contains every point of the other one
+            val displayed = activeSnapshot
+            val running = LineChartMorph(
+                from = morph?.current() ?: displayed.viewport(),
+                to = incomingSnapshot.viewport()
+            )
+            morph = running
+            if (points.size >= displayed.points.size) activeSnapshot = incomingSnapshot
+            outgoingSnapshot = null
+            crossfadeProgress.snapTo(1f)
+            revealProgress.snapTo(1f)
+            running.progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+            )
+            activeSnapshot = incomingSnapshot
+            morph = null
         } else {
+            morph = null
             outgoingSnapshot = activeSnapshot
             activeSnapshot = incomingSnapshot
             crossfadeProgress.snapTo(0f)
@@ -1310,7 +1366,6 @@ fun SmoothLineChart(
         if (points.size <= 1) 1f else (points.size / 2.5f).coerceIn(2.5f, 8f)
     }
 
-    var selectedIndex by remember(points, enableTouchTooltip) { mutableStateOf<Int?>(null) }
     var canvasWidthPx by remember { mutableIntStateOf(0) }
     var canvasHeightPx by remember { mutableIntStateOf(0) }
     var pillWidthPx by remember { mutableIntStateOf(0) }
@@ -1321,7 +1376,17 @@ fun SmoothLineChart(
     var hadSelection by remember { mutableStateOf(false) }
 
     val gapPx = with(density) { 14.dp.toPx() }
-    val activeIdx = selectedIndex?.takeIf { enableTouchTooltip && it in points.indices }
+    val activeIdx = if (enableTouchTooltip) selectionState.indexIn(points) else null
+
+    LaunchedEffect(points, selectionState) {
+        if (selectionState.indexIn(points) == null) selectionState.clear()
+    }
+    DisposableEffect(selectionState) {
+        onDispose {
+            selectionState.clear()
+            selectionState.plotCoordinates = null
+        }
+    }
 
     LaunchedEffect(activeIdx, canvasWidthPx, canvasHeightPx, pillWidthPx, pillHeightPx, points.size) {
         if (activeIdx == null || canvasWidthPx <= 0 || canvasHeightPx <= 0) {
@@ -1411,6 +1476,7 @@ fun SmoothLineChart(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .onGloballyPositioned { selectionState.plotCoordinates = it }
             ) {
                 var lastTapTimeMillis by remember { mutableStateOf(0L) }
                 var lastTapPos by remember { mutableStateOf(Offset.Zero) }
@@ -1423,7 +1489,7 @@ fun SmoothLineChart(
                             canvasWidthPx = it.width
                             canvasHeightPx = it.height
                         }
-                        .pointerInput(points, enableTouchTooltip, maxZoom) {
+                        .pointerInput(points, enableTouchTooltip, maxZoom, selectionState) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val downPos = down.position
@@ -1458,7 +1524,7 @@ fun SmoothLineChart(
                                                         zoomScale = zoomScale,
                                                         panOffsetPx = panOffsetPx
                                                     )
-                                                    selectedIndex = if (selectedIndex == idx) null else idx
+                                                    selectionState.toggle(points, idx)
                                                 }
                                             }
                                         }
@@ -1501,13 +1567,16 @@ fun SmoothLineChart(
                                                 val minPan = -((zoomScale - 1f) * size.width.toFloat()).coerceAtLeast(0f)
                                                 panOffsetPx = (panOffsetPx + dx).coerceIn(minPan, 0f)
                                             } else if (enableTouchTooltip) {
-                                                selectedIndex = nearestPointIndexZoomed(
+                                                val idx = nearestPointIndexZoomed(
                                                     touchX = change.position.x,
                                                     viewportWidth = size.width.toFloat(),
                                                     count = points.size,
                                                     zoomScale = zoomScale,
                                                     panOffsetPx = panOffsetPx
                                                 )
+                                                if (selectionState.indexIn(points) != idx) {
+                                                    selectionState.select(points, idx)
+                                                }
                                             }
                                         }
                                     }
@@ -1548,26 +1617,45 @@ fun SmoothLineChart(
                             )
                         }
 
+                        val series = activeSnapshot
+                        val viewport = morph?.current()
+                        val transform = viewport?.let {
+                            computeSeriesTransform(
+                                seriesBounds = series.bounds,
+                                seriesCount = series.points.size,
+                                viewport = it,
+                                width = width,
+                                height = height,
+                                zoomScale = zoomScale,
+                                panOffsetPx = panOffsetPx
+                            )
+                        }
                         val offsets = drawLineSeries(
-                            snapshot = activeSnapshot,
+                            snapshot = series,
                             overrideLineColor = lineColor,
                             cardColor = colors.card,
                             zoomScale = zoomScale,
                             panOffsetPx = panOffsetPx,
                             revealRight = revealRight,
                             layerAlpha = fade.coerceIn(0f, 1f),
-                            cache = activeGeometryCache
+                            cache = activeGeometryCache,
+                            transform = transform,
+                            dotScale = viewport?.dotScale ?: lineDotScale(series.points.size, zoomScale)
                         )
 
                         if (activeIdx != null && offsets.isNotEmpty()) {
-                            val clampedProg = indicatorProgress.value.coerceIn(0f, (offsets.size - 1).toFloat())
+                            // While morphing, the drawn series may start before the first selectable point
+                            val hiddenCount = if (transform != null) (offsets.size - points.size).coerceAtLeast(0) else 0
+                            val clampedProg = (indicatorProgress.value + hiddenCount)
+                                .coerceIn(0f, (offsets.size - 1).toFloat())
                             val low = floor(clampedProg).toInt().coerceIn(0, offsets.lastIndex)
                             val high = ceil(clampedProg).toInt().coerceIn(0, offsets.lastIndex)
                             val frac = clampedProg - low
-                            val pt = Offset(
+                            val basePt = Offset(
                                 x = offsets[low].x + (offsets[high].x - offsets[low].x) * frac,
                                 y = offsets[low].y + (offsets[high].y - offsets[low].y) * frac
                             )
+                            val pt = transform?.map(basePt) ?: basePt
                             val indicatorAlpha = fade.coerceIn(0f, 1f)
                             drawCircle(
                                 color = lineColor.copy(alpha = 0.26f * indicatorAlpha),
@@ -1655,7 +1743,7 @@ fun SmoothLineChart(
                             .clickable(
                                 interactionSource = dismissInteraction,
                                 indication = null
-                            ) { selectedIndex = null },
+                            ) { selectionState.clear() },
                         shape = RoundedCornerShape(10.dp),
                         color = colors.cardElevated,
                         border = BorderStroke(1.dp, colors.border)
@@ -1696,40 +1784,16 @@ fun SmoothLineChart(
 
         // X-axis labels (dynamically reflect zoomed viewport)
         if (showPoints) {
-            val visibleRange = visibleIndexRange(
-                count = points.size,
-                viewportWidth = canvasWidthPx.toFloat(),
-                zoomScale = zoomScale,
-                panOffsetPx = panOffsetPx
-            )
-            val firstVis = visibleRange.first
-            val lastVis = visibleRange.last
-            val midVis = (firstVis + lastVis) / 2
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 52.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = points[firstVis].label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textMuted
-                )
-                if (lastVis - firstVis >= 2) {
-                    Text(
-                        text = points[midVis].label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.textMuted
-                    )
+            if (morphWindowChanges) {
+                Crossfade(
+                    targetState = points,
+                    animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                    label = "smoothLineChartXAxis"
+                ) { labelPoints ->
+                    LineChartDateLabels(labelPoints, canvasWidthPx.toFloat(), zoomScale, panOffsetPx)
                 }
-                if (lastVis > firstVis) {
-                    Text(
-                        text = points[lastVis].label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.textMuted
-                    )
-                }
+            } else {
+                LineChartDateLabels(points, canvasWidthPx.toFloat(), zoomScale, panOffsetPx)
             }
         } else {
             val textMeasurer = rememberTextMeasurer()
@@ -1754,7 +1818,7 @@ fun SmoothLineChart(
                     val trueX = pointScreenX(idx, points.size, size.width, zoomScale, panOffsetPx)
                     if (trueX < 0f || trueX > size.width) return@forEachIndexed
                     val measured = textMeasurer.measure(
-                        text = point.label,
+                        text = point.axisLabel,
                         style = xLabelStyle,
                         maxLines = 1,
                         softWrap = false
@@ -1771,6 +1835,44 @@ fun SmoothLineChart(
                     }
                 }
             }
+        }
+    }
+}
+
+/** First, middle and last visible dates; a lone point gets its date centered below it. */
+@Composable
+private fun LineChartDateLabels(
+    points: List<ChartPoint>,
+    viewportWidth: Float,
+    zoomScale: Float,
+    panOffsetPx: Float
+) {
+    val visibleRange = visibleIndexRange(
+        count = points.size,
+        viewportWidth = viewportWidth,
+        zoomScale = zoomScale,
+        panOffsetPx = panOffsetPx
+    )
+    val firstVis = visibleRange.first
+    val lastVis = visibleRange.last
+    val labelIndices = when {
+        lastVis - firstVis >= 2 -> listOf(firstVis, (firstVis + lastVis) / 2, lastVis)
+        lastVis > firstVis -> listOf(firstVis, lastVis)
+        else -> listOf(firstVis)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 52.dp),
+        horizontalArrangement = if (points.size == 1) Arrangement.Center else Arrangement.SpaceBetween
+    ) {
+        labelIndices.forEach { idx ->
+            Text(
+                text = points[idx].axisLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = TrackSelfThemeTokens.colors.textMuted,
+                maxLines = 1
+            )
         }
     }
 }
