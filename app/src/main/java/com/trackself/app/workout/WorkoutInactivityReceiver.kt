@@ -3,6 +3,7 @@ package com.trackself.app.workout
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.trackself.app.TrackSelfApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,6 +16,8 @@ class WorkoutInactivityReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         receiverScope.launch {
             try {
+                // The process may have just been started for this: the controller needs the draft
+                (appContext as? TrackSelfApp)?.container?.workoutDraftStore?.awaitDraft()
                 when (action) {
                     WorkoutInactivityNotificationHelper.ACTION_ALARM_CHECK -> {
                         WorkoutInactivityController.checkNow(appContext)

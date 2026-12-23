@@ -27,10 +27,14 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -57,12 +61,16 @@ import com.trackself.app.ui.theme.TrackSelfThemeTokens
 import com.trackself.app.ui.theme.ambientAccentGlow
 import com.trackself.app.util.FormatUtils
 import com.trackself.app.util.formatRepTargetSummary
+import com.trackself.app.workout.ActiveWorkoutDraft
 
 private class OffsetHolder(var value: Offset = Offset.Unspecified)
 
 @Composable
 fun SeanceScreen(
     templates: List<WorkoutTemplateWithExercises>,
+    interruptedWorkout: ActiveWorkoutDraft?,
+    onResumeWorkout: (Offset) -> Unit,
+    onDiscardWorkout: () -> Unit,
     onStartTemplate: (Long, Offset) -> Unit,
     onEditTemplate: (Long) -> Unit,
     onCreateTemplate: () -> Unit,
@@ -72,6 +80,17 @@ fun SeanceScreen(
     var volumeExpanded by remember { mutableStateOf(true) }
     var archivedExpanded by remember { mutableStateOf(false) }
     val expandedTemplateIds = remember { mutableStateMapOf<Long, Boolean>() }
+    var pendingStart by remember { mutableStateOf<Pair<Long, Offset>?>(null) }
+    var showDiscardConfirm by remember { mutableStateOf(false) }
+
+    // Starting another workout erases the interrupted one
+    fun startWorkout(templateId: Long, origin: Offset) {
+        if (interruptedWorkout != null && interruptedWorkout.completedSets > 0) {
+            pendingStart = templateId to origin
+        } else {
+            onStartTemplate(templateId, origin)
+        }
+    }
 
     val activeTemplates = remember(templates) { templates.filter { !it.template.isArchived } }
     val archivedTemplates = remember(templates) { templates.filter { it.template.isArchived } }
@@ -106,6 +125,19 @@ fun SeanceScreen(
                 helpTitle = "Tes séances de musculation",
                 helpMessage = "Appuie sur une séance pour voir ses exercices, lance-la avec le bouton Lecture (▶), modifie-la avec le crayon (✎) ou crée une nouvelle séance personnalisée. Avec « Séance libre », tu t'entraînes sans modèle en ajoutant tes exercices au fur et à mesure. Le volume semaine totalise automatiquement tes séries prévues par groupe musculaire."
             )
+        }
+
+        if (interruptedWorkout != null) {
+            item(key = "interrupted_workout") {
+                InterruptedWorkoutCard(
+                    draft = interruptedWorkout,
+                    onResume = onResumeWorkout,
+                    onDiscard = {
+                        if (interruptedWorkout.completedSets > 0) showDiscardConfirm = true else onDiscardWorkout()
+                    },
+                    modifier = Modifier.animateItem()
+                )
+            }
         }
 
         // MES SÉANCES card
@@ -177,7 +209,7 @@ fun SeanceScreen(
                                         interactionSource = playInteraction,
                                         indication = LocalIndication.current
                                     ) {
-                                        onStartTemplate(item.template.id, playCenterHolder.value)
+                                        startWorkout(item.template.id, playCenterHolder.value)
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -352,7 +384,7 @@ fun SeanceScreen(
             val startCenterHolder = remember { OffsetHolder() }
             TrackSelfCard(
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-                onClick = { onStartTemplate(EPHEMERAL_TEMPLATE_ID, startCenterHolder.value) }
+                onClick = { startWorkout(EPHEMERAL_TEMPLATE_ID, startCenterHolder.value) }
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -600,4 +632,125 @@ fun SeanceScreen(
             }
         }
     }
+
+    if (showDiscardConfirm && interruptedWorkout != null) {
+        LoseInterruptedWorkoutDialog(
+            draft = interruptedWorkout,
+            title = "Abandonner la séance ?",
+            confirmLabel = "Abandonner",
+            onConfirm = {
+                showDiscardConfirm = false
+                onDiscardWorkout()
+            },
+            onDismiss = { showDiscardConfirm = false }
+        )
+    }
+
+    pendingStart?.let { (templateId, origin) ->
+        if (interruptedWorkout == null) return@let
+        LoseInterruptedWorkoutDialog(
+            draft = interruptedWorkout,
+            title = "Démarrer une autre séance ?",
+            confirmLabel = "Démarrer",
+            onConfirm = {
+                pendingStart = null
+                onStartTemplate(templateId, origin)
+            },
+            onDismiss = { pendingStart = null }
+        )
+    }
+}
+
+private fun formatSetCount(count: Int): String = "$count série${if (count > 1) "s" else ""}"
+
+/** Workout left unfinished because Android closed the app. */
+@Composable
+private fun InterruptedWorkoutCard(
+    draft: ActiveWorkoutDraft,
+    onResume: (Offset) -> Unit,
+    onDiscard: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = TrackSelfThemeTokens.colors
+    val resumeCenterHolder = remember { OffsetHolder() }
+    TrackSelfCard(
+        modifier = modifier,
+        onClick = { onResume(resumeCenterHolder.value) },
+        borderColor = colors.accent.copy(alpha = 0.5f),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
+    ) {
+        Text(
+            text = "Séance interrompue",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = colors.accent
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "${draft.workoutTitle} (${formatSetCount(draft.completedSets)})",
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onDiscard, modifier = Modifier.weight(1f)) {
+                Text("Abandonner", color = colors.danger, fontWeight = FontWeight.Bold)
+            }
+            Button(
+                onClick = { onResume(resumeCenterHolder.value) },
+                modifier = Modifier
+                    .weight(1f)
+                    .onGloballyPositioned { coords ->
+                        resumeCenterHolder.value = coords.boundsInRoot().center
+                    },
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent
+                )
+            ) {
+                Text("Reprendre", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoseInterruptedWorkoutDialog(
+    draft: ActiveWorkoutDraft,
+    title: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = TrackSelfThemeTokens.colors
+    val sets = if (draft.completedSets > 1) {
+        "Tes ${draft.completedSets} séries validées seront perdues"
+    } else {
+        "Ta série validée sera perdue"
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.card,
+        title = { Text(title, color = colors.textPrimary) },
+        text = {
+            Text("$sets : la séance « ${draft.workoutTitle} » n'est pas terminée.", color = colors.textSecondary)
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(confirmLabel, color = colors.danger, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Annuler", color = colors.accent, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }

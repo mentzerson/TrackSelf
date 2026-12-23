@@ -89,6 +89,7 @@ import com.trackself.app.AppContainer
 import com.trackself.app.R
 import com.trackself.app.data.db.WorkoutSetLogEntity
 import com.trackself.app.data.prefs.UserPrefsState
+import com.trackself.app.data.repository.EPHEMERAL_TEMPLATE_ID
 import com.trackself.app.ui.components.UpdateAvailableDialog
 import com.trackself.app.ui.profil.ExerciseLibraryScreen
 import com.trackself.app.ui.profil.ProfilScreen
@@ -101,6 +102,9 @@ import com.trackself.app.ui.suivi.CompareCheckInsScreen
 import com.trackself.app.ui.suivi.StepsAnalyticsScreen
 import com.trackself.app.ui.suivi.SuiviScreen
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
+import com.trackself.app.workout.WorkoutDraftState
+import com.trackself.app.workout.WorkoutInactivityController
+import com.trackself.app.workout.WorkoutInactivityNotificationHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -189,6 +193,25 @@ fun TrackSelfRoot(
     var preloadedWorkoutTemplateId by remember { mutableStateOf<Long?>(null) }
     var preloadedWorkoutPrevLogs by remember { mutableStateOf<Map<Long, List<WorkoutSetLogEntity>>?>(null) }
     var isLaunchingWorkout by remember { mutableStateOf(false) }
+
+    fun prepareWorkoutLaunch(originInRoot: Offset) {
+        val rootBounds = rootBoundsHolder.value
+        if (originInRoot != Offset.Unspecified && rootBounds.width > 0f && rootBounds.height > 0f) {
+            val navBounds = navHostBoundsHolder.value
+            val navWidth = navBounds.width.takeIf { it > 0f } ?: rootBounds.width
+            val navTop = if (navBounds.width > 0f) navBounds.top else rootBounds.top
+            val navHeight = navBounds.height.takeIf { it > 0f } ?: rootBounds.height
+            val pivotX = ((originInRoot.x - navBounds.left) / navWidth).coerceIn(0.05f, 0.95f)
+            val pivotY = ((originInRoot.y - navTop) / navHeight).coerceIn(0.05f, 0.95f)
+            workoutLaunchOrigin = TransformOrigin(pivotX, pivotY)
+            launchBurst = WorkoutLaunchBurst(
+                id = System.nanoTime(),
+                centerLocal = originInRoot - rootBounds.topLeft
+            )
+        } else {
+            workoutLaunchOrigin = TransformOrigin.Center
+        }
+    }
 
     LaunchedEffect(isAppReady) {
         if (isAppReady) {
@@ -304,6 +327,8 @@ fun TrackSelfRoot(
                     }
                 }
             ) {
+                // Collected here, so saving the draft during a workout does not recompose anything
+                val workoutDraftState by container.workoutDraftStore.state.collectAsState()
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = colors.background,
@@ -339,25 +364,25 @@ fun TrackSelfRoot(
                         when (page) {
                             0 -> SeanceScreen(
                                 templates = templates,
+                                interruptedWorkout = (workoutDraftState as? WorkoutDraftState.Ready)?.draft,
+                                onResumeWorkout = { originInRoot ->
+                                    val draft = container.workoutDraftStore.currentDraft
+                                    if (draft != null && !isLaunchingWorkout) {
+                                        prepareWorkoutLaunch(originInRoot)
+                                        // The screen finds the draft by itself, whatever the id
+                                        navigateSingleTop("active_workout/${draft.templateId ?: EPHEMERAL_TEMPLATE_ID}")
+                                    }
+                                },
+                                onDiscardWorkout = {
+                                    container.workoutDraftStore.clear()
+                                    // Its countdown may still be running if the app was killed
+                                    WorkoutInactivityController.stopSession(context)
+                                    WorkoutInactivityNotificationHelper.cancelAutoStopped(context)
+                                },
                                 onStartTemplate = { id, originInRoot ->
                                     if (isLaunchingWorkout) return@SeanceScreen
                                     isLaunchingWorkout = true
-                                    val rootBounds = rootBoundsHolder.value
-                                    if (originInRoot != Offset.Unspecified && rootBounds.width > 0f && rootBounds.height > 0f) {
-                                        val navBounds = navHostBoundsHolder.value
-                                        val navWidth = navBounds.width.takeIf { it > 0f } ?: rootBounds.width
-                                        val navTop = if (navBounds.width > 0f) navBounds.top else rootBounds.top
-                                        val navHeight = navBounds.height.takeIf { it > 0f } ?: rootBounds.height
-                                        val pivotX = ((originInRoot.x - navBounds.left) / navWidth).coerceIn(0.05f, 0.95f)
-                                        val pivotY = ((originInRoot.y - navTop) / navHeight).coerceIn(0.05f, 0.95f)
-                                        workoutLaunchOrigin = TransformOrigin(pivotX, pivotY)
-                                        launchBurst = WorkoutLaunchBurst(
-                                            id = System.nanoTime(),
-                                            centerLocal = originInRoot - rootBounds.topLeft
-                                        )
-                                    } else {
-                                        workoutLaunchOrigin = TransformOrigin.Center
-                                    }
+                                    prepareWorkoutLaunch(originInRoot)
                                     coroutineScope.launch {
                                         try {
                                             val template = templates.firstOrNull { it.template.id == id }
@@ -371,6 +396,7 @@ fun TrackSelfRoot(
                                             }
                                             preloadedWorkoutTemplateId = id
                                             preloadedWorkoutPrevLogs = prevLogs
+                                            container.workoutDraftStore.clear()
                                             navigateSingleTop("active_workout/$id")
                                         } finally {
                                             isLaunchingWorkout = false
@@ -434,6 +460,7 @@ fun TrackSelfRoot(
                         templateId = id,
                         allExercises = exercises,
                         repository = container.repository,
+                        onBack = { navController.safePopBackStack() },
                         onDone = { navController.safePopWhenResumed(entry) }
                     )
                 }
@@ -470,6 +497,7 @@ fun TrackSelfRoot(
                     ActiveWorkoutScreen(
                         templateId = templateId,
                         repository = container.repository,
+                        draftStore = container.workoutDraftStore,
                         onCancel = { navController.safePopWhenResumed(entry) },
                         onFinished = { sessionId ->
                             navController.navigate("workout_summary/$sessionId") {

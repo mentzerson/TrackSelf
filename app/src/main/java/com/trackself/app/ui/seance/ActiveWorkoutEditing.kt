@@ -3,6 +3,7 @@ package com.trackself.app.ui.seance
 import com.trackself.app.data.db.ExerciseEntity
 import com.trackself.app.data.db.ExerciseSeedData
 import com.trackself.app.data.db.WorkoutSetLogEntity
+import com.trackself.app.util.parseTargetReps
 import com.trackself.app.util.repHintForSet
 
 /** Same defaults as an exercise added in the template editor. */
@@ -110,6 +111,52 @@ internal fun ActiveExerciseBlock.replacedBy(
     },
     isReplaced = isReplaced
 )
+
+internal fun countCompletedSets(block: ActiveExerciseBlock): Int = block.sets.count { it.isCompleted }
+
+/** Replacing an exercise restarts its sets: never lose validated ones without asking. */
+internal fun requiresSwapConfirmation(block: ActiveExerciseBlock): Boolean = countCompletedSets(block) > 0
+
+internal fun swapConfirmationMessage(block: ActiveExerciseBlock): String {
+    val count = countCompletedSets(block)
+    return when {
+        block.isCardio -> "Ton cardio déjà validé sera effacé."
+        count > 1 -> "$count séries déjà validées seront effacées."
+        else -> "$count série déjà validée sera effacée."
+    }
+}
+
+/** Minutes of each cardio still to do: what was typed, else the longest of the last one and the target. */
+internal fun pendingCardioMinutes(blocks: List<ActiveExerciseBlock>): List<Int> = blocks
+    .filter { it.isCardio }
+    .flatMap { block -> block.sets.filter { !it.isCompleted } }
+    .map { row ->
+        row.repsText.toIntOrNull()
+            ?: maxOf(row.previousRepsHint.toIntOrNull() ?: 0, parseTargetReps(row.targetRepsHint))
+    }
+
+/** Position in the list of the card holding this set, null when either is gone. */
+internal fun findSetItemIndex(blocks: List<ActiveExerciseBlock>, blockId: Long, setNumber: Int): Int? =
+    blocks.indexOfFirst { block ->
+        block.templateExerciseId == blockId && block.sets.any { it.setNumber == setNumber }
+    }.takeIf { it >= 0 }
+
+/**
+ * Scroll offset, inside its card, that brings the edited set to the upper third of the list. Null
+ * when the set is already entirely visible in the upper two thirds: moving it would only distract.
+ *
+ * @param rowTop position of the set in the visible area, [rowOffsetInItem] its position in the card.
+ */
+internal fun resolveSetScrollOffset(
+    rowTop: Int,
+    rowHeight: Int,
+    rowOffsetInItem: Int,
+    viewportHeight: Int
+): Int? {
+    if (viewportHeight <= 0) return null
+    if (rowTop >= 0 && rowTop + rowHeight <= viewportHeight * 2 / 3) return null
+    return rowOffsetInItem - viewportHeight / 3
+}
 
 /** Keyboards add a space after a suggestion: it must not hide the results. */
 internal fun matchesExerciseSearch(name: String, search: String): Boolean =

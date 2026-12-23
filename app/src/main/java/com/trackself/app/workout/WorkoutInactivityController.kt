@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import com.trackself.app.TrackSelfApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -17,6 +18,39 @@ import kotlin.math.ceil
 
 const val INACTIVITY_WARNING_MS = 15 * 60 * 1000L
 const val INACTIVITY_AUTO_STOP_GRACE_MS = 10 * 60 * 1000L
+
+private const val MINUTE_MS = 60 * 1000L
+private const val MAX_CARDIO_MINUTES = 180
+private const val CARDIO_WARNING_MARGIN_MINUTES = 10
+private const val CARDIO_AUTO_STOP_MARGIN_MINUTES = 20
+
+data class InactivityThresholds(
+    val warningMs: Long = INACTIVITY_WARNING_MS,
+    val autoStopMs: Long = INACTIVITY_WARNING_MS + INACTIVITY_AUTO_STOP_GRACE_MS
+) {
+    val graceMs: Long get() = autoStopMs - warningMs
+}
+
+/**
+ * Nothing is entered during a cardio: the longest one still to do pushes the thresholds back.
+ *
+ * @param pendingCardioMinutes duration of each cardio not validated yet, 0 when unknown.
+ */
+fun computeInactivityThresholds(pendingCardioMinutes: List<Int>): InactivityThresholds {
+    val default = InactivityThresholds()
+    val longest = pendingCardioMinutes.maxOrNull()?.coerceIn(0, MAX_CARDIO_MINUTES) ?: return default
+    return InactivityThresholds(
+        warningMs = maxOf(default.warningMs, (longest + CARDIO_WARNING_MARGIN_MINUTES) * MINUTE_MS),
+        autoStopMs = maxOf(default.autoStopMs, (longest + CARDIO_AUTO_STOP_MARGIN_MINUTES) * MINUTE_MS)
+    )
+}
+
+/**
+ * End of a workout stopped for inactivity: the time spent idle counts neither in its duration nor in
+ * its date (a workout forgotten at 23:45 stays on that day).
+ */
+internal fun resolveInactivityEnd(startedAtMillis: Long, lastActivityAtMillis: Long): Long =
+    maxOf(startedAtMillis, lastActivityAtMillis)
 
 enum class WorkoutInactivityPhase {
     IDLE,
@@ -92,6 +126,8 @@ object WorkoutInactivityController {
     private const val KEY_LAST_ACTIVITY_AT = "last_activity_at"
     private const val KEY_WARNING_SHOWN_AT = "warning_shown_at"
     private const val KEY_AUTO_STOP_AT = "auto_stop_at"
+    private const val KEY_WARNING_MS = "warning_ms"
+    private const val KEY_GRACE_MS = "grace_ms"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow(WorkoutInactivityState())
@@ -112,6 +148,8 @@ object WorkoutInactivityController {
                     .putLong(KEY_LAST_ACTIVITY_AT, state.lastActivityAtMillis)
                     .putLong(KEY_WARNING_SHOWN_AT, state.warningShownAtMillis)
                     .putLong(KEY_AUTO_STOP_AT, state.autoStopAtMillis)
+                    .putLong(KEY_WARNING_MS, state.warningMs)
+                    .putLong(KEY_GRACE_MS, state.graceMs)
                     .apply()
             }
         }
@@ -130,7 +168,9 @@ object WorkoutInactivityController {
                 lastActivityAtMillis = prefs.getLong(KEY_LAST_ACTIVITY_AT, 0L),
                 warningShownAtMillis = prefs.getLong(KEY_WARNING_SHOWN_AT, 0L),
                 autoStopAtMillis = prefs.getLong(KEY_AUTO_STOP_AT, 0L),
-                remainingGraceSeconds = 0
+                remainingGraceSeconds = 0,
+                warningMs = prefs.getLong(KEY_WARNING_MS, INACTIVITY_WARNING_MS),
+                graceMs = prefs.getLong(KEY_GRACE_MS, INACTIVITY_AUTO_STOP_GRACE_MS)
             )
         }
     }
@@ -143,8 +183,20 @@ object WorkoutInactivityController {
                 handler.invoke(autoStopped)
             }
         } else {
-            // Process was killed before alarm/notification action woke the receiver.
-            if (autoStopped) {
+            // Process was killed before alarm/notification action woke the receiver. The validated
+            // sets are only in the draft: it is kept, to be resumed from the Séance tab.
+            val draftStore = (appContext as? TrackSelfApp)?.container?.workoutDraftStore
+            val draftSets = draftStore?.currentDraft?.completedSets ?: 0
+            if (draftSets > 0) {
+                WorkoutInactivityNotificationHelper.showInterruptedNotification(
+                    context = appContext,
+                    workoutName = workoutName,
+                    draftSetsCount = draftSets
+                )
+            } else {
+                draftStore?.clear()
+            }
+            if (autoStopped && draftSets == 0) {
                 WorkoutInactivityNotificationHelper.showAutoStoppedNotification(
                     context = appContext,
                     workoutName = workoutName,
@@ -164,6 +216,7 @@ object WorkoutInactivityController {
     fun startSession(
         context: Context,
         workoutName: String,
+        thresholds: InactivityThresholds = InactivityThresholds(),
         nowMillis: Long = System.currentTimeMillis()
     ) {
         val appContext = context.applicationContext
@@ -177,11 +230,32 @@ object WorkoutInactivityController {
             lastActivityAtMillis = nowMillis,
             warningShownAtMillis = 0L,
             autoStopAtMillis = 0L,
-            remainingGraceSeconds = 0
+            remainingGraceSeconds = 0,
+            warningMs = thresholds.warningMs,
+            graceMs = thresholds.graceMs
         )
         _state.value = newState
         persistState(appContext, newState)
-        scheduleAlarm(appContext, nowMillis + INACTIVITY_WARNING_MS)
+        scheduleAlarm(appContext, nowMillis + newState.warningMs)
+        launchTicker(appContext)
+    }
+
+    /** The countdown keeps running from the last activity, only its length changes. */
+    fun updateThresholds(context: Context, thresholds: InactivityThresholds) {
+        val current = _state.value
+        if (current.phase == WorkoutInactivityPhase.IDLE ||
+            current.phase == WorkoutInactivityPhase.STOP_REQUESTED ||
+            (current.warningMs == thresholds.warningMs && current.graceMs == thresholds.graceMs)
+        ) {
+            return
+        }
+        val appContext = context.applicationContext
+        val updated = current.copy(warningMs = thresholds.warningMs, graceMs = thresholds.graceMs)
+        _state.value = updated
+        persistState(appContext, updated)
+        // Already asking "Es-tu toujours là ?": the new length applies from the next activity
+        if (updated.phase == WorkoutInactivityPhase.AWAITING_CONFIRMATION) return
+        scheduleAlarm(appContext, updated.lastActivityAtMillis + updated.warningMs)
         launchTicker(appContext)
     }
 
@@ -265,7 +339,12 @@ object WorkoutInactivityController {
         if (prev.phase != WorkoutInactivityPhase.AWAITING_CONFIRMATION &&
             next.phase == WorkoutInactivityPhase.AWAITING_CONFIRMATION
         ) {
-            WorkoutInactivityNotificationHelper.showWarningNotification(appContext, next.workoutName)
+            WorkoutInactivityNotificationHelper.showWarningNotification(
+                context = appContext,
+                workoutName = next.workoutName,
+                idleMinutes = (next.warningMs / MINUTE_MS).toInt(),
+                graceMinutes = (next.graceMs / MINUTE_MS).toInt()
+            )
             scheduleAlarm(appContext, next.autoStopAtMillis)
         } else if (prev.phase != WorkoutInactivityPhase.STOP_REQUESTED &&
             next.phase == WorkoutInactivityPhase.STOP_REQUESTED

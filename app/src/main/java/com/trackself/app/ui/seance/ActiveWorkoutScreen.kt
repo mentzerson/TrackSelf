@@ -95,12 +95,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
@@ -109,6 +111,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -129,6 +133,7 @@ import com.trackself.app.data.db.ExerciseEntity
 import com.trackself.app.data.db.TemplateExerciseWithDetail
 import com.trackself.app.data.db.WorkoutSetLogEntity
 import com.trackself.app.data.db.WorkoutTemplateWithExercises
+import com.trackself.app.data.repository.EPHEMERAL_TEMPLATE_ID
 import com.trackself.app.data.repository.EPHEMERAL_WORKOUT_NAME
 import com.trackself.app.data.repository.TemplateExerciseDraft
 import com.trackself.app.data.repository.TrackSelfRepository
@@ -143,6 +148,8 @@ import com.trackself.app.ui.theme.accentShimmer
 import com.trackself.app.util.FormatUtils
 import com.trackself.app.util.parseTargetReps
 import com.trackself.app.util.repHintForSet
+import com.trackself.app.workout.ActiveWorkoutDraft
+import com.trackself.app.workout.ActiveWorkoutDraftStore
 import com.trackself.app.workout.OverloadFactor
 import com.trackself.app.workout.OverloadSet
 import com.trackself.app.workout.ProgressiveOverloadEngine
@@ -151,10 +158,14 @@ import com.trackself.app.workout.RestTimerController
 import com.trackself.app.workout.RestTimerNotificationHelper
 import com.trackself.app.workout.WorkoutInactivityController
 import com.trackself.app.workout.WorkoutInactivityNotificationHelper
+import com.trackself.app.workout.WorkoutDraftState
 import com.trackself.app.workout.WorkoutInactivityPhase
+import com.trackself.app.workout.computeInactivityThresholds
+import com.trackself.app.workout.resolveInactivityEnd
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -172,6 +183,32 @@ private data class ActiveKeypadTarget(
     val setIndex: Int,
     val field: KeypadField
 )
+
+private data class PendingSwap(val blockId: Long, val exercise: ExerciseEntity)
+
+/** Slightly longer than the opening animation of the keypad, which shrinks the list. */
+private const val KEYPAD_OPENING_MS = 240L
+
+private class SetPosition(val topInList: Int, val topInCard: Int, val height: Int, val listHeight: Int)
+
+/** Live coordinates, only read when the keypad opens on a set: scrolling never triggers anything. */
+private class SetPositions {
+    var list: LayoutCoordinates? = null
+    val cards = mutableMapOf<Long, LayoutCoordinates>()
+    val rows = mutableMapOf<Pair<Long, Int>, LayoutCoordinates>()
+
+    fun find(blockId: Long, setIndex: Int): SetPosition? {
+        val list = list?.takeIf { it.isAttached } ?: return null
+        val card = cards[blockId]?.takeIf { it.isAttached } ?: return null
+        val row = rows[blockId to setIndex]?.takeIf { it.isAttached } ?: return null
+        return SetPosition(
+            topInList = list.localPositionOf(row, Offset.Zero).y.roundToInt(),
+            topInCard = card.localPositionOf(row, Offset.Zero).y.roundToInt(),
+            height = row.size.height,
+            listHeight = list.size.height
+        )
+    }
+}
 
 internal fun applyKeypadInput(current: String, key: String, allowDecimal: Boolean): String =
     applyNumericKeypadInput(current, key, allowDecimal)
@@ -413,11 +450,16 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 internal class ActiveWorkoutViewModel : ViewModel() {
-    var initializedTemplateId: Long? = null
+    var isInitialized by mutableStateOf(false)
+        private set
+    var templateId: Long = EPHEMERAL_TEMPLATE_ID
         private set
     var templateName by mutableStateOf("SÉANCE")
     var startedAt: Long = System.currentTimeMillis()
         private set
+
+    /** Last change made to the workout, unlike the inactivity countdown that "Oui" also restarts. */
+    var lastActivityAt: Long = startedAt
     val blocks = mutableStateListOf<ActiveExerciseBlock>()
     var initialSnapshot by mutableStateOf<List<InitialTemplateItemSnapshot>>(emptyList())
     val dirtyNotes = mutableMapOf<Long, String>()
@@ -435,9 +477,10 @@ internal class ActiveWorkoutViewModel : ViewModel() {
         initialTemplate: WorkoutTemplateWithExercises?,
         initialPrevLogs: Map<Long, List<WorkoutSetLogEntity>>?
     ) {
-        if (initializedTemplateId == templateId) return
-        initializedTemplateId = templateId
+        if (isInitialized) return
+        this.templateId = templateId
         startedAt = System.currentTimeMillis()
+        lastActivityAt = startedAt
         val isEphemeral = templateId <= 0L
         templateName = if (isEphemeral) {
             EPHEMERAL_WORKOUT_NAME
@@ -455,25 +498,110 @@ internal class ActiveWorkoutViewModel : ViewModel() {
         hasExitedWorkout = false
         hasStartedWatchdog = false
         hasLoadedFromRepo = isEphemeral || (initialTemplate != null && initialPrevLogs != null)
+        isInitialized = true
     }
+
+    /**
+     * Rebuilds the workout interrupted by Android. If its template was deleted in the meantime, it
+     * goes on as a workout without a template.
+     */
+    suspend fun resume(draft: ActiveWorkoutDraft, repository: TrackSelfRepository) {
+        val template = draft.templateId?.let { repository.getTemplate(it)?.template }
+        val resumedTemplateId = template?.id ?: EPHEMERAL_TEMPLATE_ID
+        val resumedName = template?.name ?: EPHEMERAL_WORKOUT_NAME
+        val exerciseIds = draft.blocks.map { it.exerciseId }.distinct()
+        val exercisesById = exerciseIds.mapNotNull { repository.getExercise(it) }.associateBy { it.id }
+        val referenceSets = repository.getReferenceSetsForExercises(
+            exerciseIds = exerciseIds,
+            templateId = resumedTemplateId,
+            templateName = resumedName
+        )
+        if (isInitialized) return
+        templateId = resumedTemplateId
+        templateName = resumedName
+        startedAt = draft.startedAtMillis
+        lastActivityAt = draft.lastActivityAtMillis
+        blocks.clear()
+        blocks.addAll(draft.restoreBlocks(exercisesById, referenceSets))
+        initialSnapshot = draft.restoreInitialSnapshot(exercisesById)
+        addedBlockCount = blocks.minOfOrNull { it.templateExerciseId }?.let { -it }?.coerceAtLeast(0L) ?: 0L
+        hasLoadedFromRepo = true
+        isInitialized = true
+    }
+
+    fun toDraft(): ActiveWorkoutDraft = buildActiveWorkoutDraft(
+        templateId = templateId,
+        workoutTitle = templateName,
+        startedAtMillis = startedAt,
+        lastActivityAtMillis = lastActivityAt,
+        initialSnapshot = initialSnapshot,
+        blocks = blocks.toList()
+    )
 }
 
+/**
+ * A draft found here is always the workout to resume, whether the user asked for it or Android
+ * restored this screen after killing the app: starting a new workout clears the draft first.
+ */
 @Composable
 fun ActiveWorkoutScreen(
     templateId: Long,
     repository: TrackSelfRepository,
+    draftStore: ActiveWorkoutDraftStore,
     onCancel: () -> Unit,
     onFinished: (Long) -> Unit,
     initialTemplate: WorkoutTemplateWithExercises? = null,
     initialPrevLogs: Map<Long, List<WorkoutSetLogEntity>>? = null,
     allExercises: List<ExerciseEntity> = emptyList()
 ) {
+    val vm: ActiveWorkoutViewModel = viewModel()
+    if (!vm.isInitialized) {
+        val draftState = draftStore.state.value
+        if (draftState !is WorkoutDraftState.Ready || draftState.draft != null) {
+            LaunchedEffect(Unit) {
+                val draft = draftStore.awaitDraft()
+                if (draft != null) {
+                    vm.resume(draft, repository)
+                } else {
+                    vm.initializeIfNeeded(templateId, initialTemplate, initialPrevLogs)
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(TrackSelfThemeTokens.colors.background)
+            )
+            return
+        }
+        vm.initializeIfNeeded(templateId, initialTemplate, initialPrevLogs)
+    }
+    ActiveWorkoutContent(
+        vm = vm,
+        repository = repository,
+        draftStore = draftStore,
+        onCancel = onCancel,
+        onFinished = onFinished,
+        initialTemplate = initialTemplate,
+        initialPrevLogs = initialPrevLogs,
+        allExercises = allExercises
+    )
+}
+
+@Composable
+private fun ActiveWorkoutContent(
+    vm: ActiveWorkoutViewModel,
+    repository: TrackSelfRepository,
+    draftStore: ActiveWorkoutDraftStore,
+    onCancel: () -> Unit,
+    onFinished: (Long) -> Unit,
+    initialTemplate: WorkoutTemplateWithExercises?,
+    initialPrevLogs: Map<Long, List<WorkoutSetLogEntity>>?,
+    allExercises: List<ExerciseEntity>
+) {
     val colors = TrackSelfThemeTokens.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val vm: ActiveWorkoutViewModel = viewModel()
-
-    vm.initializeIfNeeded(templateId, initialTemplate, initialPrevLogs)
+    val templateId = vm.templateId
 
     var templateName by vm::templateName
     val startedAt = vm.startedAt
@@ -500,6 +628,39 @@ fun ActiveWorkoutScreen(
         }
     }
 
+    fun saveDraft(immediate: Boolean) {
+        if (vm.isSaving || vm.hasExitedWorkout || !vm.hasLoadedFromRepo) return
+        draftStore.save(vm.toDraft(), immediate)
+    }
+
+    /** To call after every change made by the user to the workout. */
+    fun onWorkoutEdited(immediate: Boolean = true) {
+        if (vm.isSaving || vm.hasExitedWorkout) return
+        vm.lastActivityAt = System.currentTimeMillis()
+        WorkoutInactivityController.recordActivity(context)
+        saveDraft(immediate)
+    }
+
+    val inactivityThresholds = computeInactivityThresholds(pendingCardioMinutes(blocks))
+
+    // Declared before the lifecycle observer, whose checkNow would otherwise read the countdown left
+    // by a killed process and stop the workout being resumed right away
+    DisposableEffect(Unit) {
+        if (!vm.hasStartedWatchdog) {
+            vm.hasStartedWatchdog = true
+            WorkoutInactivityController.startSession(context, templateName, inactivityThresholds)
+        }
+        onDispose {
+            if (context.findActivity()?.isChangingConfigurations != true) {
+                WorkoutInactivityController.stopSession(context)
+            }
+        }
+    }
+
+    LaunchedEffect(inactivityThresholds) {
+        WorkoutInactivityController.updateThresholds(context, inactivityThresholds)
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -512,7 +673,9 @@ fun ActiveWorkoutScreen(
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     RestTimerController.isAppInForeground = false
+                    saveDraft(immediate = true)
                 }
+                Lifecycle.Event.ON_STOP -> saveDraft(immediate = true)
                 else -> Unit
             }
         }
@@ -522,18 +685,6 @@ fun ActiveWorkoutScreen(
             RestTimerController.isAppInForeground = true
             if (context.findActivity()?.isChangingConfigurations != true) {
                 RestTimerController.stop(context)
-            }
-        }
-    }
-
-    DisposableEffect(Unit) {
-        if (!vm.hasStartedWatchdog) {
-            vm.hasStartedWatchdog = true
-            WorkoutInactivityController.startSession(context, templateName)
-        }
-        onDispose {
-            if (context.findActivity()?.isChangingConfigurations != true) {
-                WorkoutInactivityController.stopSession(context)
             }
         }
     }
@@ -569,6 +720,7 @@ fun ActiveWorkoutScreen(
     var setMenuTarget by remember { mutableStateOf<Pair<Long, Int>?>(null) }
     var restPickerTargetId by remember { mutableStateOf<Long?>(null) }
     var replaceTargetId by remember { mutableStateOf<Long?>(null) }
+    var pendingSwap by remember { mutableStateOf<PendingSwap?>(null) }
     var showAddPicker by remember { mutableStateOf(false) }
     var activeKeypadTarget by remember { mutableStateOf<ActiveKeypadTarget?>(null) }
 
@@ -589,6 +741,43 @@ fun ActiveWorkoutScreen(
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
         activeKeypadTarget = target
+    }
+
+    val setPositions = remember { SetPositions() }
+    val isKeypadVisible = activeKeypadTarget != null
+    var isKeypadOpened by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isKeypadVisible) {
+        isKeypadOpened = false
+        if (isKeypadVisible) {
+            delay(KEYPAD_OPENING_MS)
+            isKeypadOpened = true
+        }
+    }
+
+    // The keypad sits in the bottom bar, so the list already ends above it: once it is open, the
+    // edited set only has to be scrolled back into the area that is left.
+    LaunchedEffect(activeKeypadTarget?.templateExerciseId, activeKeypadTarget?.setIndex, isKeypadOpened) {
+        val target = activeKeypadTarget ?: return@LaunchedEffect
+        if (!isKeypadOpened) return@LaunchedEffect
+        withFrameNanos { }
+        val setNumber = blocks
+            .firstOrNull { it.templateExerciseId == target.templateExerciseId }
+            ?.sets?.getOrNull(target.setIndex)?.setNumber
+            ?: return@LaunchedEffect
+        val itemIndex = findSetItemIndex(blocks, target.templateExerciseId, setNumber) ?: return@LaunchedEffect
+        val position = setPositions.find(target.templateExerciseId, target.setIndex)
+        if (position == null) {
+            lazyListState.animateScrollToItem(itemIndex)
+            return@LaunchedEffect
+        }
+        val scrollOffset = resolveSetScrollOffset(
+            rowTop = position.topInList,
+            rowHeight = position.height,
+            rowOffsetInItem = position.topInCard,
+            viewportHeight = position.listHeight
+        ) ?: return@LaunchedEffect
+        lazyListState.animateScrollToItem(itemIndex, scrollOffset)
     }
 
     fun updateActiveFieldValue(
@@ -620,7 +809,7 @@ fun ActiveWorkoutScreen(
         val updatedSets = block.sets.toMutableList()
         updatedSets[setIndex] = updatedRow
         blocks[blockIndex] = block.copy(sets = updatedSets)
-        WorkoutInactivityController.recordActivity(context)
+        onWorkoutEdited(immediate = false)
 
         if (target.field != KeypadField.CARDIO_MINUTES &&
             setRow.isCompleted &&
@@ -722,6 +911,7 @@ fun ActiveWorkoutScreen(
         val idx = blocks.indexOfFirst { it.templateExerciseId == templateExerciseId }
         if (idx in blocks.indices) {
             blocks.removeAt(idx)
+            onWorkoutEdited()
         }
     }
 
@@ -735,6 +925,7 @@ fun ActiveWorkoutScreen(
             }
         }
         dirtyNotes[exerciseId] = newNote
+        onWorkoutEdited(immediate = false)
         noteSaveJobs[exerciseId]?.cancel()
         noteSaveJobs[exerciseId] = scope.launch {
             delay(250L)
@@ -785,14 +976,43 @@ fun ActiveWorkoutScreen(
                         ?: exercise.lastNote
                 )
             )
-            WorkoutInactivityController.recordActivity(context)
+            onWorkoutEdited()
             lazyListState.animateScrollToItem(blocks.lastIndex)
+        }
+    }
+
+    fun replaceExercise(blockId: Long, newEx: ExerciseEntity) {
+        val expectedExerciseId = blocks.firstOrNull { it.templateExerciseId == blockId }?.exerciseId ?: return
+        scope.launch {
+            val prevLogs = withContext(Dispatchers.IO) {
+                repository.getReferenceSetsForExercises(
+                    exerciseIds = listOf(newEx.id),
+                    templateId = templateId,
+                    templateName = templateName
+                )[newEx.id].orEmpty()
+            }
+            if (isSaving || hasExitedWorkout) return@launch
+            val liveIdx = blocks.indexOfFirst { it.templateExerciseId == blockId }
+            if (liveIdx !in blocks.indices) return@launch
+            val currentBlock = blocks[liveIdx]
+            if (currentBlock.exerciseId != expectedExerciseId) return@launch
+            val originalExerciseId = initialSnapshot
+                .firstOrNull { it.templateExerciseId == blockId }
+                ?.exerciseId
+            blocks[liveIdx] = currentBlock.replacedBy(
+                exercise = newEx,
+                referenceSets = prevLogs,
+                note = dirtyNotes[newEx.id] ?: newEx.lastNote,
+                isReplaced = originalExerciseId != null && originalExerciseId != newEx.id
+            )
+            onWorkoutEdited()
         }
     }
 
     fun exitWorkoutPreservingNotes(fromDialog: Boolean = false) {
         if (isSaving || hasExitedWorkout) return
         hasExitedWorkout = true
+        draftStore.clear()
         RestTimerController.stop(context)
         WorkoutInactivityController.stopSession(context)
         scope.launch {
@@ -816,13 +1036,13 @@ fun ActiveWorkoutScreen(
         }
     }
 
-    fun finishWorkout(updateTemplate: Boolean) {
+    fun finishWorkout(updateTemplate: Boolean, endedAtMillis: Long? = null) {
         if (isSaving || hasExitedWorkout) return
         isSaving = true
         RestTimerController.stop(context)
         WorkoutInactivityController.stopSession(context)
         scope.launch {
-            val now = System.currentTimeMillis()
+            val endedAt = endedAtMillis ?: System.currentTimeMillis()
             val logs = buildList {
                 blocks.forEach { block ->
                     block.sets.forEach { row ->
@@ -838,7 +1058,7 @@ fun ActiveWorkoutScreen(
                                     weightKg = performed.weightKg,
                                     reps = performed.reps,
                                     isCompleted = true,
-                                    loggedAt = now
+                                    loggedAt = endedAt
                                 )
                             )
                         }
@@ -849,7 +1069,7 @@ fun ActiveWorkoutScreen(
             noteSaveJobs.values.forEach { it.cancel() }
             noteSaveJobs.clear()
             dirtyNotes.clear()
-            if (updateTemplate && templateId > 0L) {
+            val templateUpdate = if (updateTemplate && templateId > 0L) {
                 val updatedDrafts = blocks.map { block ->
                     TemplateExerciseDraft(
                         exerciseId = block.exerciseId,
@@ -866,19 +1086,25 @@ fun ActiveWorkoutScreen(
                         note = block.note
                     )
                 }
-                repository.updateTemplateStructure(
-                    templateId = templateId,
-                    exercises = updatedDrafts
-                )
+                updatedDrafts
+            } else {
+                null
             }
-            val sessionId = repository.saveCompletedWorkout(
-                templateId = templateId,
-                templateName = templateName,
-                startedAt = startedAt,
-                finishedAt = now,
-                sets = logs,
-                exerciseNotes = notesMap
-            )
+            // The draft goes away with the save, never before nor without it: leaving the screen in
+            // between must neither lose the workout nor let it be resumed and saved twice
+            val sessionId = withContext(NonCancellable) {
+                if (templateUpdate != null) {
+                    repository.updateTemplateStructure(templateId = templateId, exercises = templateUpdate)
+                }
+                repository.saveCompletedWorkout(
+                    templateId = templateId,
+                    templateName = templateName,
+                    startedAt = startedAt,
+                    finishedAt = endedAt,
+                    sets = logs,
+                    exerciseNotes = notesMap
+                ).also { draftStore.clear() }
+            }
             onFinished(sessionId)
         }
     }
@@ -890,6 +1116,7 @@ fun ActiveWorkoutScreen(
         showEmptyFinishDialog = false
         showUpdateTemplateDialog = false
         replaceTargetId = null
+        pendingSwap = null
         showAddPicker = false
         RestTimerController.stop(context)
         val currentCompletedSets = blocks.sumOf { b -> b.sets.count { it.isCompleted } }
@@ -901,7 +1128,10 @@ fun ActiveWorkoutScreen(
             )
         }
         if (currentCompletedSets > 0) {
-            finishWorkout(updateTemplate = false)
+            finishWorkout(
+                updateTemplate = false,
+                endedAtMillis = resolveInactivityEnd(startedAt, vm.lastActivityAt)
+            )
         } else {
             exitWorkoutPreservingNotes()
         }
@@ -1044,6 +1274,7 @@ fun ActiveWorkoutScreen(
                 state = lazyListState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .onPlaced { setPositions.list = it }
                     .pointerInput(Unit) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = { startOffset ->
@@ -1133,7 +1364,9 @@ fun ActiveWorkoutScreen(
                     }
 
                     TrackSelfCard(
-                        modifier = Modifier.animateItem(),
+                        modifier = Modifier
+                            .animateItem()
+                            .onPlaced { setPositions.cards[block.templateExerciseId] = it },
                         cornerRadius = 16.dp,
                         borderColor = cardBorder,
                         borderWidth = 1.dp,
@@ -1288,7 +1521,9 @@ fun ActiveWorkoutScreen(
                                     val cardioRow = block.sets.firstOrNull()
                                     if (cardioRow != null) {
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onPlaced { setPositions.rows[block.templateExerciseId to 0] = it },
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             SetValueBox(
@@ -1336,9 +1571,7 @@ fun ActiveWorkoutScreen(
                                                                 )
                                                             )
                                                         )
-                                                    }
-                                                    if (nowDone) {
-                                                        WorkoutInactivityController.recordActivity(context)
+                                                        onWorkoutEdited()
                                                     }
                                                 }
                                             )
@@ -1434,7 +1667,11 @@ fun ActiveWorkoutScreen(
                                                 wasOverload = isSetOverload
                                             }
                                             Row(
-                                                modifier = Modifier.fillMaxWidth(),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .onPlaced {
+                                                        setPositions.rows[block.templateExerciseId to setIndex] = it
+                                                    },
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 val isMenuOpen = setMenuTarget == (block.templateExerciseId to setIndex)
@@ -1511,6 +1748,7 @@ fun ActiveWorkoutScreen(
                                                                             .apply { removeAt(setIndex) }
                                                                             .mapIndexed { idx, row -> row.copy(setNumber = idx + 1) }
                                                                         blocks[liveIdx] = currentBlock.copy(sets = updatedSets)
+                                                                        onWorkoutEdited()
                                                                     }
                                                                 }
                                                             }
@@ -1593,8 +1831,8 @@ fun ActiveWorkoutScreen(
                                                         )
                                                         updatedSets[setIndex] = updatedRow
                                                         blocks[liveIdx] = currentBlock.copy(sets = updatedSets)
+                                                        onWorkoutEdited()
                                                         if (nowDone) {
-                                                            WorkoutInactivityController.recordActivity(context)
                                                             if (currentBlock.restSeconds > 0) {
                                                                 startRest(currentBlock.restSeconds, currentBlock.exerciseName, updatedRow.setNumber)
                                                             }
@@ -1641,7 +1879,7 @@ fun ActiveWorkoutScreen(
                                                             repsText = ""
                                                         )
                                                         blocks[liveIdx] = currentBlock.copy(sets = currentBlock.sets + extra)
-                                                        WorkoutInactivityController.recordActivity(context)
+                                                        onWorkoutEdited()
                                                     }
                                                 }
                                                 .padding(horizontal = 10.dp)
@@ -1856,6 +2094,7 @@ fun ActiveWorkoutScreen(
                 if (reordered.size == blocks.size) {
                     blocks.clear()
                     blocks.addAll(reordered)
+                    onWorkoutEdited()
                 }
                 showReorderDialog = false
             }
@@ -1979,6 +2218,7 @@ fun ActiveWorkoutScreen(
                 if (liveIdx in blocks.indices) {
                     val currentBlock = blocks[liveIdx]
                     blocks[liveIdx] = currentBlock.copy(restSeconds = newSeconds)
+                    onWorkoutEdited()
                 }
                 restPickerTargetId = null
                 if (!targetBlock.isReplaced) {
@@ -2007,30 +2247,35 @@ fun ActiveWorkoutScreen(
                 replaceTargetId = null
                 activeKeypadTarget = null
                 if (newEx.id == targetBlock.exerciseId) return@ExercisePickerSheet
-                val expectedExerciseId = targetBlock.exerciseId
-                val targetLinkId = targetBlock.templateExerciseId
-                scope.launch {
-                    val prevLogs = withContext(Dispatchers.IO) {
-                        repository.getReferenceSetsForExercises(
-                            exerciseIds = listOf(newEx.id),
-                            templateId = templateId,
-                            templateName = templateName
-                        )[newEx.id].orEmpty()
+                if (requiresSwapConfirmation(targetBlock)) {
+                    pendingSwap = PendingSwap(targetBlock.templateExerciseId, newEx)
+                } else {
+                    replaceExercise(targetBlock.templateExerciseId, newEx)
+                }
+            }
+        )
+    }
+
+    pendingSwap?.let { swap ->
+        val swappedBlock = blocks.firstOrNull { it.templateExerciseId == swap.blockId } ?: return@let
+        AlertDialog(
+            onDismissRequest = { pendingSwap = null },
+            containerColor = colors.card,
+            title = { Text("Remplacer cet exercice ?", color = colors.textPrimary) },
+            text = { Text(swapConfirmationMessage(swappedBlock), color = colors.textSecondary) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingSwap = null
+                        replaceExercise(swap.blockId, swap.exercise)
                     }
-                    val liveIdx = blocks.indexOfFirst { it.templateExerciseId == targetLinkId }
-                    if (liveIdx !in blocks.indices) return@launch
-                    val currentBlock = blocks[liveIdx]
-                    if (currentBlock.exerciseId != expectedExerciseId) return@launch
-                    val originalExerciseId = initialSnapshot
-                        .firstOrNull { it.templateExerciseId == targetLinkId }
-                        ?.exerciseId
-                    blocks[liveIdx] = currentBlock.replacedBy(
-                        exercise = newEx,
-                        referenceSets = prevLogs,
-                        note = dirtyNotes[newEx.id] ?: newEx.lastNote,
-                        isReplaced = originalExerciseId != null && originalExerciseId != newEx.id
-                    )
-                    WorkoutInactivityController.recordActivity(context)
+                ) {
+                    Text("Remplacer", color = colors.danger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSwap = null }) {
+                    Text("Annuler", color = colors.accent, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -2387,7 +2632,7 @@ private fun ActiveWorkoutInactivityDialog(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Aucune série n'a été entrée depuis 15 minutes.",
+                        text = "Aucune série n'a été entrée depuis ${inactivityState.warningMs / 60_000L} minutes.",
                         color = colors.textSecondary
                     )
                     Text(

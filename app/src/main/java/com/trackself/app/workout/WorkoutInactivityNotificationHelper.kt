@@ -34,14 +34,14 @@ object WorkoutInactivityNotificationHelper {
             "Inactivité en séance",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Te demande si tu es toujours là après 15 min sans série enregistrée"
+            description = "Te demande si tu es toujours là après un long moment sans série enregistrée"
             enableVibration(true)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         nm.createNotificationChannel(channel)
     }
 
-    fun showWarningNotification(context: Context, workoutName: String) {
+    fun showWarningNotification(context: Context, workoutName: String, idleMinutes: Int, graceMinutes: Int) {
         if (!RestTimerNotificationHelper.hasNotificationPermission(context)) return
         ensureChannel(context)
 
@@ -58,7 +58,7 @@ object WorkoutInactivityNotificationHelper {
         val stopNowIntent = actionPendingIntent(context, ACTION_STOP_NOW, REQUEST_CODE_STOP_NOW)
 
         val suffix = if (workoutName.isNotBlank()) " ($workoutName)" else ""
-        val body = "Aucune série entrée depuis 15 min$suffix. La séance s'arrêtera automatiquement dans 10 min."
+        val body = "Aucune série entrée depuis $idleMinutes min$suffix. La séance s'arrêtera automatiquement dans $graceMinutes min."
 
         val notification = NotificationCompat.Builder(context, CHANNEL_INACTIVITY)
             .setSmallIcon(R.drawable.ic_stat_dumbbell)
@@ -80,6 +80,28 @@ object WorkoutInactivityNotificationHelper {
     }
 
     fun showAutoStoppedNotification(context: Context, workoutName: String, savedSetsCount: Int) {
+        val sessionSuffix = if (workoutName.isNotBlank()) " ($workoutName)" else ""
+        val body = if (savedSetsCount > 0) {
+            val plural = if (savedSetsCount > 1) "s" else ""
+            "Tes $savedSetsCount série$plural validée$plural$sessionSuffix ont été enregistrées."
+        } else {
+            "Aucune série validée$sessionSuffix : la séance n'a pas été comptabilisée."
+        }
+        showStoppedNotification(context, "Séance arrêtée automatiquement", body)
+    }
+
+    /** Android closed the app during the workout: nothing is saved yet, but it can be resumed. */
+    fun showInterruptedNotification(context: Context, workoutName: String, draftSetsCount: Int) {
+        val sessionSuffix = if (workoutName.isNotBlank()) " ($workoutName)" else ""
+        val sets = if (draftSetsCount > 1) "$draftSetsCount séries validées" else "$draftSetsCount série validée"
+        showStoppedNotification(
+            context = context,
+            title = "Séance interrompue",
+            body = "$sets$sessionSuffix. Ouvre TrackSelf pour reprendre ou terminer ta séance."
+        )
+    }
+
+    private fun showStoppedNotification(context: Context, title: String, body: String) {
         if (!RestTimerNotificationHelper.hasNotificationPermission(context)) return
         ensureChannel(context)
 
@@ -92,17 +114,9 @@ object WorkoutInactivityNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val sessionSuffix = if (workoutName.isNotBlank()) " ($workoutName)" else ""
-        val body = if (savedSetsCount > 0) {
-            val plural = if (savedSetsCount > 1) "s" else ""
-            "Tes $savedSetsCount série$plural validée$plural$sessionSuffix ont été enregistrées."
-        } else {
-            "Aucune série validée$sessionSuffix : la séance n'a pas été comptabilisée."
-        }
-
         val notification = NotificationCompat.Builder(context, CHANNEL_INACTIVITY)
             .setSmallIcon(R.drawable.ic_stat_dumbbell)
-            .setContentTitle("Séance arrêtée automatiquement")
+            .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)

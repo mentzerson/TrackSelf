@@ -63,12 +63,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,9 +81,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.trackself.app.data.db.ExerciseEntity
 import com.trackself.app.data.db.ExerciseSeedData
-import com.trackself.app.data.db.WorkoutTemplateEntity
 import com.trackself.app.data.repository.TemplateExerciseDraft
 import com.trackself.app.data.repository.TrackSelfRepository
 import com.trackself.app.ui.components.PillFilterChip
@@ -101,9 +99,7 @@ import com.trackself.app.ui.components.pressScale
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
 import com.trackself.app.util.FormatUtils
 import com.trackself.app.util.formatRepTargetSummary
-import com.trackself.app.util.parsePerSetReps
 import com.trackself.app.util.serializePerSetReps
-import kotlinx.coroutines.launch
 
 private val restTimePresets = listOf(
     60 to "1 min",
@@ -139,79 +135,64 @@ fun TemplateEditorScreen(
     templateId: Long?,
     allExercises: List<ExerciseEntity>,
     repository: TrackSelfRepository,
+    onBack: () -> Unit,
     onDone: () -> Unit
 ) {
     val colors = TrackSelfThemeTokens.colors
-    val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    var name by remember { mutableStateOf("") }
-    val strengthDrafts = remember { mutableStateListOf<TemplateExerciseDraft>() }
-    val cardioDrafts = remember { mutableStateListOf<TemplateExerciseDraft>() }
+    val vm: TemplateEditorViewModel = viewModel()
+    var name by vm::name
+    val strengthDrafts = vm.strengthDrafts
+    val cardioDrafts = vm.cardioDrafts
+    val loadedTemplateEntity = vm.loadedTemplate
+    val isLoaded = vm.isLoaded
+    val isSaving = vm.isSaving
+    val hasUnsavedChanges by remember(vm) { derivedStateOf { vm.hasUnsavedChanges } }
 
     var showStrengthPicker by remember { mutableStateOf(false) }
     var showCardioPicker by remember { mutableStateOf(false) }
     var showArchiveConfirm by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    var loadedTemplateEntity by remember { mutableStateOf<WorkoutTemplateEntity?>(null) }
+    var showUnsavedConfirm by remember { mutableStateOf(false) }
     var activeKeypadTarget by remember { mutableStateOf<TemplateKeypadTarget?>(null) }
-    var nextDraftKey by remember { mutableLongStateOf(1L) }
-    var isLoaded by remember(templateId) { mutableStateOf(templateId == null || templateId <= 0L) }
-    var isSaving by remember { mutableStateOf(false) }
 
     val lazyListState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
     var showReorderDialog by remember { mutableStateOf(false) }
 
-    fun allocateDraftKey(): Long = nextDraftKey++
+    fun leaveEditor() {
+        when {
+            // Leaving now would cancel the save
+            isSaving -> Unit
+            hasUnsavedChanges -> {
+                activeKeypadTarget = null
+                showUnsavedConfirm = true
+            }
+            else -> onBack()
+        }
+    }
+
+    // Declared first, so the keypad and the reorder overlay below take precedence
+    BackHandler(enabled = hasUnsavedChanges || isSaving) { leaveEditor() }
 
     BackHandler(enabled = activeKeypadTarget != null) {
         activeKeypadTarget = null
     }
 
     fun currentPerSetReps(draft: TemplateExerciseDraft): MutableList<String> =
-        if (draft.perSetReps.size == draft.targetSets) {
-            draft.perSetReps.toMutableList()
-        } else {
-            parsePerSetReps(draft.targetRepRange, draft.targetSets).toMutableList()
-        }
+        draft.resolvedPerSetReps().toMutableList()
 
     LaunchedEffect(templateId) {
-        if (templateId != null && templateId > 0L) {
-            isLoaded = false
-            try {
-                val loaded = repository.getTemplate(templateId)
-                if (loaded != null) {
-                    loadedTemplateEntity = loaded.template
-                    name = loaded.template.name
-                    strengthDrafts.clear()
-                    cardioDrafts.clear()
-                    loaded.items.sortedBy { it.link.sortOrder }.forEach { item ->
-                        val draft = TemplateExerciseDraft(
-                            exerciseId = item.exercise.id,
-                            exerciseName = item.exercise.name,
-                            muscleGroup = item.exercise.muscleGroup,
-                            isCardio = item.exercise.isCardio,
-                            targetSets = item.link.targetSets,
-                            targetRepRange = item.link.targetRepRange,
-                            perSetReps = if (item.exercise.isCardio) emptyList() else parsePerSetReps(item.link.targetRepRange, item.link.targetSets),
-                            restSeconds = item.link.restSeconds,
-                            note = item.exercise.lastNote,
-                            localKey = allocateDraftKey()
-                        )
-                        if (item.exercise.isCardio) {
-                            cardioDrafts.add(draft)
-                        } else {
-                            strengthDrafts.add(draft)
-                        }
-                    }
-                }
-            } finally {
-                isLoaded = true
-            }
-        } else {
-            isLoaded = true
+        vm.loadIfNeeded(templateId, repository)
+    }
+
+    LaunchedEffect(vm.isDone) {
+        if (vm.isDone) {
+            showArchiveConfirm = false
+            showDeleteConfirm = false
+            onDone()
         }
     }
 
@@ -371,20 +352,13 @@ fun TemplateEditorScreen(
                         Button(
                             enabled = isLoaded && !isSaving,
                             onClick = {
-                                if (!isLoaded || isSaving) return@Button
-                                isSaving = true
-                                scope.launch {
-                                    try {
-                                        repository.saveTemplate(
-                                            existingId = templateId,
-                                            name = name.ifBlank { "Nouvelle séance" },
-                                            exercises = strengthDrafts.toList() + cardioDrafts.toList()
-                                        )
-                                        onDone()
-                                    } catch (e: Exception) {
-                                        isSaving = false
-                                        throw e
-                                    }
+                                if (!isLoaded) return@Button
+                                vm.runThenClose {
+                                    repository.saveTemplate(
+                                        existingId = templateId,
+                                        name = vm.name.ifBlank { "Nouvelle séance" },
+                                        exercises = strengthDrafts.toList() + cardioDrafts.toList()
+                                    )
                                 }
                             },
                             modifier = Modifier
@@ -444,26 +418,16 @@ fun TemplateEditorScreen(
             item {
                 ScreenTitleHeader(
                     title = if (templateId == null || templateId <= 0L) "NOUVELLE SÉANCE" else "MODIFIER",
-                    onBack = onDone,
+                    onBack = { leaveEditor() },
                     trailing = if (loadedTemplateEntity != null) {
                         {
-                            val entity = loadedTemplateEntity!!
+                            val entity = loadedTemplateEntity
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(
                                     enabled = !isSaving,
                                     onClick = {
-                                        if (isSaving) return@IconButton
                                         if (entity.isArchived) {
-                                            isSaving = true
-                                            scope.launch {
-                                                try {
-                                                    repository.setTemplateArchived(entity.id, false)
-                                                    onDone()
-                                                } catch (e: Exception) {
-                                                    isSaving = false
-                                                    throw e
-                                                }
-                                            }
+                                            vm.runThenClose { repository.setTemplateArchived(entity.id, false) }
                                         } else {
                                             showArchiveConfirm = true
                                         }
@@ -1214,7 +1178,7 @@ fun TemplateEditorScreen(
                                         targetRepRange = "10,10,10",
                                         perSetReps = listOf("10", "10", "10"),
                                         restSeconds = 150,
-                                        localKey = allocateDraftKey()
+                                        localKey = vm.allocateDraftKey()
                                     )
                                 )
                                 showStrengthPicker = false
@@ -1288,7 +1252,7 @@ fun TemplateEditorScreen(
                                         targetRepRange = cardioCfg.durationMinutes?.let { "$it min" } ?: "15 min",
                                         restSeconds = 0,
                                         note = ex.lastNote,
-                                        localKey = allocateDraftKey()
+                                        localKey = vm.allocateDraftKey()
                                     )
                                 )
                                 showCardioPicker = false
@@ -1330,8 +1294,32 @@ fun TemplateEditorScreen(
         }
     }
 
+    if (showUnsavedConfirm) {
+        AlertDialog(
+            onDismissRequest = { showUnsavedConfirm = false },
+            containerColor = colors.card,
+            title = { Text("Quitter sans enregistrer ?", color = colors.textPrimary) },
+            text = { Text("Tes modifications sur ce modèle seront perdues.", color = colors.textSecondary) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showUnsavedConfirm = false
+                        onBack()
+                    }
+                ) {
+                    Text("Quitter", color = colors.danger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUnsavedConfirm = false }) {
+                    Text("Rester", color = colors.accent, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
     if (showArchiveConfirm && loadedTemplateEntity != null) {
-        val entity = loadedTemplateEntity!!
+        val entity = loadedTemplateEntity
         AlertDialog(
             onDismissRequest = { if (!isSaving) showArchiveConfirm = false },
             containerColor = colors.card,
@@ -1346,18 +1334,7 @@ fun TemplateEditorScreen(
                 TextButton(
                     enabled = !isSaving,
                     onClick = {
-                        if (isSaving) return@TextButton
-                        isSaving = true
-                        scope.launch {
-                            try {
-                                repository.setTemplateArchived(entity.id, true)
-                                showArchiveConfirm = false
-                                onDone()
-                            } catch (e: Exception) {
-                                isSaving = false
-                                throw e
-                            }
-                        }
+                        vm.runThenClose { repository.setTemplateArchived(entity.id, true) }
                     }
                 ) {
                     Text("Archiver", color = colors.accent, fontWeight = FontWeight.Bold)
@@ -1372,7 +1349,7 @@ fun TemplateEditorScreen(
     }
 
     if (showDeleteConfirm && loadedTemplateEntity != null) {
-        val entity = loadedTemplateEntity!!
+        val entity = loadedTemplateEntity
         AlertDialog(
             onDismissRequest = { if (!isSaving) showDeleteConfirm = false },
             containerColor = colors.card,
@@ -1389,18 +1366,7 @@ fun TemplateEditorScreen(
                         TextButton(
                             enabled = !isSaving,
                             onClick = {
-                                if (isSaving) return@TextButton
-                                isSaving = true
-                                scope.launch {
-                                    try {
-                                        repository.setTemplateArchived(entity.id, true)
-                                        showDeleteConfirm = false
-                                        onDone()
-                                    } catch (e: Exception) {
-                                        isSaving = false
-                                        throw e
-                                    }
-                                }
+                                vm.runThenClose { repository.setTemplateArchived(entity.id, true) }
                             }
                         ) {
                             Text("Archiver", color = colors.accent, fontWeight = FontWeight.SemiBold)
@@ -1409,18 +1375,7 @@ fun TemplateEditorScreen(
                     TextButton(
                         enabled = !isSaving,
                         onClick = {
-                            if (isSaving) return@TextButton
-                            isSaving = true
-                            scope.launch {
-                                try {
-                                    repository.deleteTemplate(entity)
-                                    showDeleteConfirm = false
-                                    onDone()
-                                } catch (e: Exception) {
-                                    isSaving = false
-                                    throw e
-                                }
-                            }
+                            vm.runThenClose { repository.deleteTemplate(entity) }
                         }
                     ) {
                         Text("Supprimer", color = colors.coral, fontWeight = FontWeight.Bold)

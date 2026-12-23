@@ -7,6 +7,7 @@ import com.trackself.app.data.health.HealthConnectManager
 import com.trackself.app.data.prefs.UserPreferences
 import com.trackself.app.data.repository.TrackSelfRepository
 import com.trackself.app.data.update.GitHubUpdateManager
+import com.trackself.app.workout.ActiveWorkoutDraftStore
 import com.trackself.app.workout.RestTimerController
 import com.trackself.app.workout.RestTimerSoundPlayer
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 
 class AppContainer(
     application: Application,
@@ -27,6 +29,10 @@ class AppContainer(
     val repository: TrackSelfRepository = TrackSelfRepository(database, healthConnect)
     val backupManager: BackupManager = BackupManager(application, database, appScope)
     val updateManager: GitHubUpdateManager = GitHubUpdateManager(application, preferences, appScope)
+    val workoutDraftStore: ActiveWorkoutDraftStore = ActiveWorkoutDraftStore(
+        file = File(application.filesDir, ActiveWorkoutDraftStore.FILE_NAME),
+        scope = appScope
+    )
 
     private val _isInitialDataReady = MutableStateFlow(false)
     val isInitialDataReady: StateFlow<Boolean> = _isInitialDataReady.asStateFlow()
