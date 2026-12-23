@@ -54,6 +54,7 @@ import com.trackself.app.ui.components.SectionLabel
 import com.trackself.app.ui.components.TrackSelfCard
 import com.trackself.app.ui.components.pressScale
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
+import com.trackself.app.ui.theme.ambientAccentGlow
 import com.trackself.app.util.FormatUtils
 import com.trackself.app.util.formatRepTargetSummary
 
@@ -93,7 +94,8 @@ fun SeanceScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background),
+            .background(colors.background)
+            .ambientAccentGlow(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {

@@ -139,6 +139,7 @@ import com.trackself.app.ui.components.applyNumericKeypadInput
 import com.trackself.app.ui.components.applyNumericKeypadStep
 import com.trackself.app.ui.components.pressScale
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
+import com.trackself.app.ui.theme.accentShimmer
 import com.trackself.app.util.FormatUtils
 import com.trackself.app.util.parseTargetReps
 import com.trackself.app.util.repHintForSet
@@ -1405,8 +1406,13 @@ fun ActiveWorkoutScreen(
                                             val overloadPopScale = remember(block.templateExerciseId, setRow.setNumber) {
                                                 Animatable(1f)
                                             }
+                                            var shimmerOverload by remember(block.templateExerciseId, setRow.setNumber) {
+                                                mutableStateOf(false)
+                                            }
                                             LaunchedEffect(isSetOverload) {
+                                                if (!isSetOverload) shimmerOverload = false
                                                 if (isSetOverload && !wasOverload) {
+                                                    shimmerOverload = true
                                                     overloadPopScale.animateTo(
                                                         targetValue = 1.18f,
                                                         animationSpec = tween(durationMillis = 90, easing = FastOutSlowInEasing)
@@ -1444,6 +1450,7 @@ fun ActiveWorkoutScreen(
                                                         .size(width = 30.dp, height = 38.dp)
                                                         .clip(RoundedCornerShape(8.dp))
                                                         .background(setBadgeBg)
+                                                        .accentShimmer(color = colors.highlight, enabled = shimmerOverload)
                                                         .clickable { setMenuTarget = block.templateExerciseId to setIndex },
                                                     contentAlignment = Alignment.Center
                                                 ) {

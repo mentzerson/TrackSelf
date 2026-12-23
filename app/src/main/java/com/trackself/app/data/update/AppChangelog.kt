@@ -10,6 +10,23 @@ data class ChangelogEntry(
 object AppChangelog {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.1.0",
+            date = "23 décembre 2026",
+            title = "Palettes Signature, séances libres & progression",
+            highlights = listOf(
+                "6 palettes Signature en clair et en sombre : Or Obsidienne, Cobalt Minuit, Carbone Émeraude, Forge Carmin, Titane Mono et Améthyste, avec fondu fluide de l'une à l'autre.",
+                "Halos discrets en haut des écrans et reflets sur tes badges de progression.",
+                "Séances libres : entraîne-toi sans modèle, puis enregistre la séance comme modèle si elle te plaît.",
+                "Ajout d'exercices et de cardio en pleine séance, avec création d'un nouvel exercice directement pendant un ajout ou un remplacement.",
+                "Surcharge progressive plus complète : charge, 1RM estimé, reps, volume et séries, comparés série par série au même modèle de séance, même après une séance partielle.",
+                "Tendances de poids interactives : touche 7, 30, 90 jours ou Au total pour cadrer le graphique, et touche ailleurs pour fermer la bulle.",
+                "Bouton Partager repositionné sur la carte Évolution.",
+                "Son de fin de repos : ta musique retrouve bien son volume après le bip, y compris sur Samsung.",
+                "Fenêtre de mise à jour plus compacte, avec des notes de version mieux présentées.",
+                "Objectifs de reps en fourchette (ex. 8-12) correctement pris en compte."
+            )
+        ),
+        ChangelogEntry(
             version = "1.0.1",
             date = "20 décembre 2026",
             title = "Correctifs UX & confort en séance",

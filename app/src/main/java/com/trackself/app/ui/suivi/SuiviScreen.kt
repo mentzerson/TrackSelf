@@ -31,6 +31,7 @@ import com.trackself.app.ui.components.ChartSelectionState
 import com.trackself.app.ui.components.SegmentedBar
 import com.trackself.app.ui.components.dismissChartSelectionOnOutsidePress
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
+import com.trackself.app.ui.theme.ambientAccentGlow
 
 @Composable
 fun SuiviScreen(
@@ -59,6 +60,7 @@ fun SuiviScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
+            .ambientAccentGlow()
             .dismissChartSelectionOnOutsidePress(evolutionChartSelection)
     ) {
         SegmentedBar(

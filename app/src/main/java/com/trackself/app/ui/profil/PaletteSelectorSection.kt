@@ -59,8 +59,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -70,6 +70,7 @@ import com.trackself.app.ui.theme.AppColorPalette
 import com.trackself.app.ui.theme.PaletteScheme
 import com.trackself.app.ui.theme.THEME_MORPH_MILLIS
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
+import com.trackself.app.util.triggerSelectionHaptic
 import kotlin.math.hypot
 
 private const val PALETTE_COLUMNS = 2
@@ -89,7 +90,8 @@ internal fun PaletteSelectorSection(
     onSelectPalette: (AppColorPalette) -> Unit
 ) {
     val colors = TrackSelfThemeTokens.colors
-    val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val view = LocalView.current
     val darkFraction by animateFloatAsState(
         targetValue = if (isDarkMode) 1f else 0f,
         animationSpec = tween(durationMillis = THEME_MORPH_MILLIS, easing = FastOutSlowInEasing),
@@ -155,7 +157,7 @@ internal fun PaletteSelectorSection(
                             animateBorder = selected && isVisible,
                             onClick = {
                                 if (!selected) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    triggerSelectionHaptic(context, view)
                                     onSelectPalette(palette)
                                 }
                             },

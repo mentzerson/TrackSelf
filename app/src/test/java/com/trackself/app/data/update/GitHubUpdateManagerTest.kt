@@ -113,9 +113,10 @@ class GitHubUpdateManagerTest {
     @Test
     fun changelogContainsInitialReleaseEntry() {
         assertTrue(AppChangelog.entries.isNotEmpty())
-        val first = AppChangelog.entries.first()
-        assertEquals("1.0.1", first.version)
-        assertTrue(first.highlights.isNotEmpty())
-        assertTrue(AppChangelog.entries.any { it.version == "1.0.0" })
+        assertEquals(listOf("1.1.0", "1.0.1", "1.0.0"), AppChangelog.entries.map { it.version })
+        AppChangelog.entries.forEach { entry ->
+            assertTrue(entry.version, entry.title.isNotBlank() && entry.date.isNotBlank())
+            assertTrue(entry.version, entry.highlights.isNotEmpty() && entry.highlights.none { it.isBlank() })
+        }
     }
 }

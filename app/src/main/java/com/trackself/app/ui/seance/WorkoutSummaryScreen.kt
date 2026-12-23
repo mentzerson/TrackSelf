@@ -66,6 +66,8 @@ import com.trackself.app.data.repository.WorkoutSummaryData
 import com.trackself.app.data.repository.defaultTemplateNameFor
 import com.trackself.app.data.repository.isEphemeralSession
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
+import com.trackself.app.ui.theme.accentShimmer
+import com.trackself.app.ui.theme.ambientAccentGlow
 import com.trackself.app.util.FormatUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -195,15 +197,8 @@ fun WorkoutSummaryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        colors.accentSoft,
-                        colors.background,
-                        colors.background
-                    )
-                )
-            )
+            .background(colors.background)
+            .ambientAccentGlow(boost = if (data.progressedExercises.isNotEmpty()) 0.04f else 0f)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.SpaceBetween
@@ -367,7 +362,13 @@ fun WorkoutSummaryScreen(
                                 text = "EN PROGRÈS",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Black,
-                                color = colors.secondary
+                                color = colors.onSecondary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(colors.secondary)
+                                    // Attend la fin de l'apparition de la carte (180 + 320 ms).
+                                    .accentShimmer(color = colors.onSecondary, startDelayMillis = 500L)
+                                    .padding(horizontal = 12.dp, vertical = 5.dp)
                             )
                             Spacer(Modifier.height(10.dp))
                             data.progressedExercises.forEachIndexed { idx, item ->
