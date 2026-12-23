@@ -20,6 +20,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -55,6 +56,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
@@ -84,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.trackself.app.BuildConfig
 import com.trackself.app.data.backup.BackupManager
+import com.trackself.app.data.db.TrackSelfDatabase
 import com.trackself.app.data.update.GitHubUpdateManager
 import com.trackself.app.data.update.UpdateCheckState
 import com.trackself.app.ui.components.ChangelogBottomSheet
@@ -91,6 +94,7 @@ import com.trackself.app.data.db.WorkoutSessionWithSets
 import com.trackself.app.data.prefs.UserPreferences
 import com.trackself.app.data.prefs.UserPrefsState
 import com.trackself.app.data.repository.TrackSelfRepository
+import com.trackself.app.debug.DebugSeedTools
 import com.trackself.app.ui.components.ScreenTitleHeader
 import com.trackself.app.ui.components.SectionLabel
 import com.trackself.app.ui.components.TrackSelfCard
@@ -106,6 +110,8 @@ import com.trackself.app.ui.theme.TrackSelfThemeTokens
 import com.trackself.app.util.FormatUtils
 import com.trackself.app.workout.RestTimerController
 import com.trackself.app.workout.RestTimerSoundPlayer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import java.time.DayOfWeek
@@ -127,6 +133,7 @@ fun ProfilScreen(
     prefs: UserPrefsState,
     preferences: UserPreferences,
     repository: TrackSelfRepository,
+    database: TrackSelfDatabase,
     sessions: List<WorkoutSessionWithSets>,
     exerciseCount: Int,
     healthConnectConnected: Boolean,
@@ -560,6 +567,11 @@ fun ProfilScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
+        }
+
+        // OUTILS DEBUG (constant condition in Release: R8 strips the card)
+        if (BuildConfig.DEBUG && DebugSeedTools.isAvailable) {
+            item { DebugToolsCard(database = database, repository = repository, scope = scope) }
         }
     }
 
@@ -1106,5 +1118,113 @@ private fun ProfilMenuRow(
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.textMuted)
+    }
+}
+
+/**
+ * Debug build only. [scope] belongs to the screen, so that scrolling the card away does not cancel
+ * the running operation.
+ */
+@Composable
+private fun DebugToolsCard(
+    database: TrackSelfDatabase,
+    repository: TrackSelfRepository,
+    scope: CoroutineScope
+) {
+    val colors = TrackSelfThemeTokens.colors
+    val appContext = LocalContext.current.applicationContext
+    var isBusy by remember { mutableStateOf(false) }
+    var showClearDialog by remember { mutableStateOf(false) }
+
+    fun runOperation(successMessage: String, operation: suspend () -> Unit) {
+        isBusy = true
+        scope.launch {
+            val message = try {
+                operation()
+                successMessage
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Erreur : ${e.localizedMessage}"
+            } finally {
+                isBusy = false
+            }
+            Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    Column {
+        SectionLabel("OUTILS DEBUG")
+        TrackSelfCard {
+            Text(
+                text = "Réservé à TrackSelf Debug. Le chargement remplace tes séances, modèles, pesées, bilans et données santé de cette version.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary
+            )
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = {
+                    runOperation("Données de test chargées !") {
+                        DebugSeedTools.seedTestData(database, repository)
+                    }
+                },
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent,
+                    disabledContainerColor = colors.cardElevated,
+                    disabledContentColor = colors.textMuted
+                )
+            ) {
+                Text(
+                    text = if (isBusy) "Opération en cours…" else "Charger données de test",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            OutlinedButton(
+                onClick = { showClearDialog = true },
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, colors.border),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = colors.danger,
+                    disabledContentColor = colors.textMuted
+                )
+            ) {
+                Text("Vider les données", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            containerColor = colors.card,
+            title = { Text("Vider les données ?", color = colors.textPrimary) },
+            text = {
+                Text(
+                    "Tes séances, modèles, pesées, bilans et données santé de TrackSelf Debug seront supprimés. Tes exercices et réglages sont conservés.",
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearDialog = false
+                        runOperation("Données vidées !") { DebugSeedTools.clearUserData(database) }
+                    }
+                ) {
+                    Text("Vider", color = colors.danger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) {
+                    Text("Annuler", color = colors.textSecondary)
+                }
+            }
+        )
     }
 }

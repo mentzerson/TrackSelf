@@ -70,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -925,53 +926,16 @@ fun BilanTab(
                 TrackSelfCard(contentPadding = PaddingValues(18.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(colors.skySoft),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(TrackSelfIcons.ShowChart, null, tint = colors.sky)
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(metric.label, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                                Text(
-                                    "${chartPoints.size} mesure${if (chartPoints.size > 1) "s" else ""}" +
-                                        windowLabel?.let { " · $it" }.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary
-                                )
-                            }
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("DERNIÈRE VALEUR", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
-                                Row(verticalAlignment = Alignment.Bottom) {
-                                    Text(
-                                        text = lastVal?.let { FormatUtils.formatWeight(it) } ?: "--",
-                                        style = MaterialTheme.typography.headlineLarge,
-                                        fontWeight = FontWeight.Black,
-                                        color = colors.accent
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = metric.unit,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.textSecondary,
-                                        modifier = Modifier.padding(bottom = 3.dp)
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            IconButton(
-                                onClick = {
+                        Spacer(Modifier.width(6.dp))
+                        // Plain Box instead of IconButton: the grey circle is exactly the clickable area
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(colors.cardElevated)
+                                .clickable(role = Role.Button) {
                                     val fullHistory = buildEvolutionPoints(checkIns, metric, WeightChartWindow.ALL, today)
                                     val shareText = buildString {
                                         appendLine("📈 TrackSelf — Évolution ${metric.label}")
@@ -984,9 +948,39 @@ fun BilanTab(
                                         putExtra(Intent.EXTRA_TEXT, shareText)
                                     }
                                     context.startActivity(Intent.createChooser(intent, "Exporter l'évolution"))
-                                }
-                            ) {
-                                Icon(Icons.Rounded.Share, "Exporter", tint = colors.textSecondary, modifier = Modifier.size(20.dp))
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Share, "Partager", tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        // Takes the remaining width, so the button and the value always keep their size
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(metric.label, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                            Text(
+                                "${chartPoints.size} mesure${if (chartPoints.size > 1) "s" else ""}" +
+                                    windowLabel?.let { " · $it" }.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("DERNIÈRE VALEUR", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(
+                                    text = lastVal?.let { FormatUtils.formatWeight(it) } ?: "--",
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    fontWeight = FontWeight.Black,
+                                    color = colors.accent
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = metric.unit,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.padding(bottom = 3.dp)
+                                )
                             }
                         }
                     }

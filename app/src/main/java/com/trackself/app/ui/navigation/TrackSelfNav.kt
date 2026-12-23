@@ -407,6 +407,7 @@ fun TrackSelfRoot(
                                 prefs = prefs,
                                 preferences = container.preferences,
                                 repository = container.repository,
+                                database = container.database,
                                 sessions = sessions,
                                 exerciseCount = exercises.size,
                                 healthConnectConnected = healthConnectConnected,
