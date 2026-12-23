@@ -313,9 +313,9 @@ class ProgressAnalyticsTest {
     }
 
     @Test
-    fun defaultAnalyticsPaletteUsesVioletAndExcludesWarmGold() {
-        assertEquals(AppColorPalette.VIOLET.chartSeries, defaultAnalyticsPalette)
-        assertEquals(Color(0xFF7B5CFF), defaultAnalyticsPalette.first())
+    fun defaultAnalyticsPaletteFollowsDefaultPalette() {
+        assertEquals(AppColorPalette.DEFAULT.dark.chartSeries, defaultAnalyticsPalette)
+        assertEquals(Color(0xFFA78BFA), defaultAnalyticsPalette.first())
         assertFalse(defaultAnalyticsPalette.contains(Color(0xFFF5A623)))
     }
 

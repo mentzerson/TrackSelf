@@ -246,7 +246,7 @@ fun WorkoutSummaryScreen(
                         .clip(RoundedCornerShape(22.dp))
                         .background(
                             Brush.linearGradient(
-                                colors = listOf(colors.accent, colors.trendGain)
+                                colors = listOf(colors.accent, colors.secondary)
                             )
                         )
                         .padding(20.dp)
@@ -268,14 +268,14 @@ fun WorkoutSummaryScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
-                                        .background(Color.White)
+                                        .background(colors.onAccent)
                                         .padding(horizontal = 12.dp, vertical = 4.dp)
                                 ) {
                                     Text(
                                         text = "$prefix$pct % vs dernière fois",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = colors.trendGain
+                                        color = colors.accent
                                     )
                                 }
                             }

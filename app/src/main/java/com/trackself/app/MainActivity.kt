@@ -80,7 +80,8 @@ class MainActivity : ComponentActivity() {
 
             TrackSelfTheme(
                 darkTheme = prefs.isDarkMode,
-                colorPalette = prefs.colorPalette
+                colorPalette = prefs.colorPalette,
+                animateChanges = prefsReady
             ) {
                 TrackSelfRoot(
                     container = container,

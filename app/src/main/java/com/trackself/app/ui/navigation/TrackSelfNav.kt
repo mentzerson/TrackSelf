@@ -3,7 +3,6 @@ package com.trackself.app.ui.navigation
 import com.trackself.app.ui.components.TrackSelfIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -66,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -728,16 +728,14 @@ private fun TrackSelfBottomBar(
                 bottomTabs.forEachIndexed { idx, tab ->
                     val selected = selectedIndex == idx
                     val interaction = remember { MutableInteractionSource() }
-                    val iconTint by animateColorAsState(
-                        targetValue = if (selected) colors.accent else colors.textSecondary,
+                    // Anime la sélection et non la couleur, pour rester synchrone avec le fondu du thème.
+                    val selectedFraction by animateFloatAsState(
+                        targetValue = if (selected) 1f else 0f,
                         animationSpec = tween(durationMillis = 180),
-                        label = "bottomBarIconTint_$idx"
+                        label = "bottomBarSelection_$idx"
                     )
-                    val labelColor by animateColorAsState(
-                        targetValue = if (selected) colors.textPrimary else colors.textSecondary,
-                        animationSpec = tween(durationMillis = 180),
-                        label = "bottomBarLabelColor_$idx"
-                    )
+                    val iconTint = lerp(colors.textSecondary, colors.accent, selectedFraction)
+                    val labelColor = lerp(colors.textSecondary, colors.textPrimary, selectedFraction)
                     val iconScale by animateFloatAsState(
                         targetValue = if (selected) 1.1f else 1f,
                         animationSpec = spring(

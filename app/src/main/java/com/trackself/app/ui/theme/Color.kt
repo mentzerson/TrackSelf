@@ -1,283 +1,523 @@
 package com.trackself.app.ui.theme
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
-// --- Dark Theme Palette (inspired by FitSelf & CoachApp screenshots) ---
-val DarkBackground = Color(0xFF0D0C0F)
-val DarkSurface = Color(0xFF16151A)
-val DarkSurfaceElevated = Color(0xFF201F26)
-val DarkSurfaceHighlight = Color(0xFF2B2A32)
-val DarkBorder = Color(0xFF26252D)
-val DarkTextPrimary = Color(0xFFF6F6F9)
-val DarkTextSecondary = Color(0xFF9C9AA4)
-val DarkTextMuted = Color(0xFF6B6973)
+/**
+ * Jeu complet de couleurs d'une palette pour UN mode (sombre ou clair) : surfaces, textes et accents.
+ * Les seuils de contraste sont vérifiés par `PaletteContrastTest`.
+ */
+@Immutable
+data class PaletteScheme(
+    val background: Color,
+    val card: Color,
+    val cardElevated: Color,
+    val surfaceHighlight: Color,
+    val border: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val accentSoft: Color,
+    val onAccentSoft: Color,
+    val secondary: Color,
+    val onSecondary: Color,
+    val secondarySoft: Color,
+    val tertiary: Color,
+    val tertiarySoft: Color,
+    val highlight: Color,
+    val onHighlight: Color,
+    val highlightSoft: Color,
+    val danger: Color,
+    val dangerSoft: Color,
+    val trendGain: Color,
+    val trendLoss: Color,
+    /** 8 couleurs lisibles sur [card], la première étant toujours [accent]. */
+    val chartSeries: List<Color>
+)
 
-// --- Light Theme Palette ---
-val LightBackground = Color(0xFFF6F6FA)
-val LightSurface = Color(0xFFFFFFFF)
-val LightSurfaceElevated = Color(0xFFF0EFF5)
-val LightSurfaceHighlight = Color(0xFFE5E3EE)
-val LightBorder = Color(0xFFE3E1EB)
-val LightTextPrimary = Color(0xFF14131A)
-val LightTextSecondary = Color(0xFF605E6B)
-val LightTextMuted = Color(0xFF8E8C99)
-
-// --- Brand & Semantic Accents ---
-val ElectricViolet = Color(0xFF7B5CFF)
-val ElectricVioletPressed = Color(0xFF6747F2)
-val ElectricVioletSoftDark = Color(0xFF251E42)
-val ElectricVioletSoftLight = Color(0xFFEDE8FF)
-
-val EmeraldGreen = Color(0xFF1ED777)
-val EmeraldGreenDarkCard = Color(0xFF1E9B4B)
-val EmeraldGreenDeep = Color(0xFF157A39)
-val EmeraldSoftDark = Color(0xFF142E22)
-val EmeraldSoftLight = Color(0xFFE3F9EC)
-
-val SkyBlue = Color(0xFF6CA8FF)
-val SkyBlueSoftDark = Color(0xFF1B273B)
-val SkyBlueSoftLight = Color(0xFFE6F0FF)
-
-val SleepIndigo = Color(0xFF818CF8)
-val SleepIndigoSoftDark = Color(0xFF1F2242)
-val SleepIndigoSoftLight = Color(0xFFEAECFF)
-
-val CoralRed = Color(0xFFFF5C5C)
-val CoralSoftDark = Color(0xFF331B1E)
-val CoralSoftLight = Color(0xFFFFEAEA)
-
-val WarmAmber = Color(0xFFF5A623)
-val WarmAmberSoftDark = Color(0xFF332615)
-val WarmAmberSoftLight = Color(0xFFFFF4E0)
-
+/** Palettes Signature. L'[id] est persisté dans DataStore : ne jamais le renommer sans passer par [LEGACY_IDS]. */
 enum class AppColorPalette(
     val id: String,
     val displayName: String,
-    val accentDark: Color,
-    val accentLight: Color,
-    val accentSoftDark: Color,
-    val accentSoftLight: Color,
-    val onAccent: Color,
-    val onPrimaryContainerDark: Color,
-    val onPrimaryContainerLight: Color,
-    val secondaryDark: Color,
-    val secondaryLight: Color,
-    val secondarySoftDark: Color,
-    val secondarySoftLight: Color,
-    val onSecondary: Color,
-    val tertiaryDark: Color,
-    val tertiaryLight: Color,
-    val tertiarySoftDark: Color,
-    val tertiarySoftLight: Color,
-    val highlightDark: Color,
-    val highlightLight: Color,
-    val highlightSoftDark: Color,
-    val highlightSoftLight: Color,
-    val onHighlight: Color,
-    val trendGainDark: Color,
-    val trendGainLight: Color,
-    val trendLossDark: Color,
-    val trendLossLight: Color,
-    val chartSeries: List<Color>
+    val dark: PaletteScheme,
+    val light: PaletteScheme
 ) {
-    VIOLET(
-        id = "violet",
-        displayName = "Violet",
-        accentDark = ElectricViolet,
-        accentLight = ElectricViolet,
-        accentSoftDark = ElectricVioletSoftDark,
-        accentSoftLight = ElectricVioletSoftLight,
-        onAccent = Color.White,
-        onPrimaryContainerDark = Color(0xFFD9CFFF),
-        onPrimaryContainerLight = Color(0xFF392399),
-        secondaryDark = Color(0xFF9F85FF),
-        secondaryLight = Color(0xFF6D4AFF),
-        secondarySoftDark = Color(0xFF272047),
-        secondarySoftLight = Color(0xFFEEE9FF),
-        onSecondary = Color.White,
-        tertiaryDark = Color(0xFFC084FC),
-        tertiaryLight = Color(0xFF9333EA),
-        tertiarySoftDark = Color(0xFF2B1D40),
-        tertiarySoftLight = Color(0xFFF3E8FF),
-        highlightDark = Color(0xFFA78BFA),
-        highlightLight = Color(0xFF7C3AED),
-        highlightSoftDark = Color(0xFF282045),
-        highlightSoftLight = Color(0xFFEDE9FE),
-        onHighlight = Color(0xFF141024),
-        trendGainDark = Color(0xFF4F38B8),
-        trendGainLight = Color(0xFF7B5CFF),
-        trendLossDark = Color(0xFF7A2E7A),
-        trendLossLight = Color(0xFFB446B4),
-        chartSeries = listOf(
-            ElectricViolet,
-            Color(0xFF9F85FF),
-            Color(0xFF5CE1E6),
-            Color(0xFF6CA8FF),
-            Color(0xFFA78BFA),
-            Color(0xFF38BDF8),
-            Color(0xFFC084FC),
-            Color(0xFF94A3B8)
+    OBSIDIAN_GOLD(
+        id = "obsidian_gold",
+        displayName = "Or Obsidienne",
+        dark = PaletteScheme(
+            background = Color(0xFF0B0B0D),
+            card = Color(0xFF141418),
+            cardElevated = Color(0xFF1C1C22),
+            surfaceHighlight = Color(0xFF2B2A2C),
+            border = Color(0xFF2A2826),
+            textPrimary = Color(0xFFF7F5F0),
+            textSecondary = Color(0xFFA8A49B),
+            textMuted = Color(0xFF777269),
+            accent = Color(0xFFE5B94E),
+            onAccent = Color(0xFF141006),
+            accentSoft = Color(0xFF2E2614),
+            onAccentSoft = Color(0xFFF6DFA3),
+            secondary = Color(0xFFF0D9A0),
+            onSecondary = Color(0xFF1A1408),
+            secondarySoft = Color(0xFF2C281C),
+            tertiary = Color(0xFFD08C4A),
+            tertiarySoft = Color(0xFF2E2116),
+            highlight = Color(0xFFFF9F43),
+            onHighlight = Color(0xFF1F1004),
+            highlightSoft = Color(0xFF35230F),
+            danger = Color(0xFFFF6B5E),
+            dangerSoft = Color(0xFF351B1A),
+            trendGain = Color(0xFF8A6210),
+            trendLoss = Color(0xFF8C4A1E),
+            chartSeries = listOf(
+                Color(0xFFE5B94E),
+                Color(0xFFF0D9A0),
+                Color(0xFFD08C4A),
+                Color(0xFF7FB7BE),
+                Color(0xFFA9C27A),
+                Color(0xFF8FA8D6),
+                Color(0xFFD98FA0),
+                Color(0xFF94A3B8)
+            )
+        ),
+        light = PaletteScheme(
+            background = Color(0xFFF7F5F0),
+            card = Color(0xFFFFFDF9),
+            cardElevated = Color(0xFFF1EDE4),
+            surfaceHighlight = Color(0xFFE6DFD1),
+            border = Color(0xFFE7E1D5),
+            textPrimary = Color(0xFF1A1712),
+            textSecondary = Color(0xFF625C50),
+            textMuted = Color(0xFF8A8373),
+            accent = Color(0xFF946B0C),
+            onAccent = Color(0xFFFFFDF9),
+            accentSoft = Color(0xFFF6EBCF),
+            onAccentSoft = Color(0xFF5A4107),
+            secondary = Color(0xFF6F6248),
+            onSecondary = Color(0xFFFFFDF9),
+            secondarySoft = Color(0xFFEFEADD),
+            tertiary = Color(0xFF8C5A3C),
+            tertiarySoft = Color(0xFFF5E9E0),
+            highlight = Color(0xFFB45309),
+            onHighlight = Color(0xFFFFFDF9),
+            highlightSoft = Color(0xFFFCEBD8),
+            danger = Color(0xFFC62828),
+            dangerSoft = Color(0xFFFBE7E4),
+            trendGain = Color(0xFF946B0C),
+            trendLoss = Color(0xFF8C4A1E),
+            chartSeries = listOf(
+                Color(0xFF946B0C),
+                Color(0xFFB45309),
+                Color(0xFF8C5A3C),
+                Color(0xFF2B7A83),
+                Color(0xFF5F7A24),
+                Color(0xFF4A67A8),
+                Color(0xFFA8475F),
+                Color(0xFF64748B)
+            )
         )
     ),
-    BLUE(
-        id = "blue",
-        displayName = "Bleu",
-        accentDark = Color(0xFF3B82F6),
-        accentLight = Color(0xFF2563EB),
-        accentSoftDark = Color(0xFF172540),
-        accentSoftLight = Color(0xFFE8F1FF),
-        onAccent = Color.White,
-        onPrimaryContainerDark = Color(0xFFBFDBFE),
-        onPrimaryContainerLight = Color(0xFF1E3A8A),
-        secondaryDark = Color(0xFF38BDF8),
-        secondaryLight = Color(0xFF0284C7),
-        secondarySoftDark = Color(0xFF132B3D),
-        secondarySoftLight = Color(0xFFE0F2FE),
-        onSecondary = Color.White,
-        tertiaryDark = Color(0xFF60A5FA),
-        tertiaryLight = Color(0xFF1D4ED8),
-        tertiarySoftDark = Color(0xFF172642),
-        tertiarySoftLight = Color(0xFFDBEAFE),
-        highlightDark = Color(0xFF7DD3FC),
-        highlightLight = Color(0xFF0369A1),
-        highlightSoftDark = Color(0xFF142C3E),
-        highlightSoftLight = Color(0xFFE0F2FE),
-        onHighlight = Color(0xFF0A1929),
-        trendGainDark = Color(0xFF1D4ED8),
-        trendGainLight = Color(0xFF2563EB),
-        trendLossDark = Color(0xFF0E6B8A),
-        trendLossLight = Color(0xFF0284C7),
-        chartSeries = listOf(
-            Color(0xFF3B82F6),
-            Color(0xFF60A5FA),
-            Color(0xFF38BDF8),
-            Color(0xFF2DD4BF),
-            Color(0xFF818CF8),
-            Color(0xFF7DD3FC),
-            Color(0xFFA78BFA),
-            Color(0xFF94A3B8)
+    MIDNIGHT_COBALT(
+        id = "midnight_cobalt",
+        displayName = "Cobalt Minuit",
+        dark = PaletteScheme(
+            background = Color(0xFF070B14),
+            card = Color(0xFF101827),
+            cardElevated = Color(0xFF182235),
+            surfaceHighlight = Color(0xFF23304A),
+            border = Color(0xFF1F2B42),
+            textPrimary = Color(0xFFF3F6FC),
+            textSecondary = Color(0xFF97A3B8),
+            textMuted = Color(0xFF6B788F),
+            accent = Color(0xFF4C8DFF),
+            onAccent = Color(0xFF04102A),
+            accentSoft = Color(0xFF152A52),
+            onAccentSoft = Color(0xFFC7DBFF),
+            secondary = Color(0xFF38BDF8),
+            onSecondary = Color(0xFF04202E),
+            secondarySoft = Color(0xFF10304A),
+            tertiary = Color(0xFFA59BFF),
+            tertiarySoft = Color(0xFF282650),
+            highlight = Color(0xFF8FE3FF),
+            onHighlight = Color(0xFF06222C),
+            highlightSoft = Color(0xFF13344A),
+            danger = Color(0xFFFF6B6B),
+            dangerSoft = Color(0xFF351C27),
+            trendGain = Color(0xFF1D4ED8),
+            trendLoss = Color(0xFF0E6B8A),
+            chartSeries = listOf(
+                Color(0xFF4C8DFF),
+                Color(0xFF38BDF8),
+                Color(0xFFA59BFF),
+                Color(0xFF2DD4BF),
+                Color(0xFF8FE3FF),
+                Color(0xFFF5C26B),
+                Color(0xFFF0A6CA),
+                Color(0xFF94A3B8)
+            )
+        ),
+        light = PaletteScheme(
+            background = Color(0xFFF4F7FB),
+            card = Color(0xFFFFFFFF),
+            cardElevated = Color(0xFFEAF0F8),
+            surfaceHighlight = Color(0xFFDAE4F1),
+            border = Color(0xFFDDE6F1),
+            textPrimary = Color(0xFF0E1626),
+            textSecondary = Color(0xFF52607A),
+            textMuted = Color(0xFF7C8AA3),
+            accent = Color(0xFF1D5FD6),
+            onAccent = Color(0xFFFFFFFF),
+            accentSoft = Color(0xFFE1ECFE),
+            onAccentSoft = Color(0xFF123B87),
+            secondary = Color(0xFF0E7490),
+            onSecondary = Color(0xFFFFFFFF),
+            secondarySoft = Color(0xFFDDF1F7),
+            tertiary = Color(0xFF4F46E5),
+            tertiarySoft = Color(0xFFE7E7FE),
+            highlight = Color(0xFF0277B5),
+            onHighlight = Color(0xFFFFFFFF),
+            highlightSoft = Color(0xFFDFF2FE),
+            danger = Color(0xFFC62828),
+            dangerSoft = Color(0xFFFCE8E8),
+            trendGain = Color(0xFF1D5FD6),
+            trendLoss = Color(0xFF0E7490),
+            chartSeries = listOf(
+                Color(0xFF1D5FD6),
+                Color(0xFF0E7490),
+                Color(0xFF4F46E5),
+                Color(0xFF0D8476),
+                Color(0xFF0277B5),
+                Color(0xFF7C3AED),
+                Color(0xFFB0387A),
+                Color(0xFF64748B)
+            )
         )
     ),
-    EMERALD(
-        id = "emerald",
-        displayName = "Émeraude",
-        accentDark = Color(0xFF10B981),
-        accentLight = Color(0xFF059669),
-        accentSoftDark = Color(0xFF122D24),
-        accentSoftLight = Color(0xFFE3F9F0),
-        onAccent = Color.White,
-        onPrimaryContainerDark = Color(0xFFA7F3D0),
-        onPrimaryContainerLight = Color(0xFF064E3B),
-        secondaryDark = EmeraldGreen,
-        secondaryLight = Color(0xFF059669),
-        secondarySoftDark = EmeraldSoftDark,
-        secondarySoftLight = EmeraldSoftLight,
-        onSecondary = Color.White,
-        tertiaryDark = Color(0xFF2DD4BF),
-        tertiaryLight = Color(0xFF0D9488),
-        tertiarySoftDark = Color(0xFF122F2D),
-        tertiarySoftLight = Color(0xFFCCFBF1),
-        highlightDark = Color(0xFF6EE7B7),
-        highlightLight = Color(0xFF047857),
-        highlightSoftDark = Color(0xFF133025),
-        highlightSoftLight = Color(0xFFD1FAE5),
-        onHighlight = Color(0xFF052317),
-        trendGainDark = Color(0xFF0E6F46),
-        trendGainLight = Color(0xFF059669),
-        trendLossDark = Color(0xFF0F6B66),
-        trendLossLight = Color(0xFF0D9488),
-        chartSeries = listOf(
-            Color(0xFF10B981),
-            Color(0xFF34D399),
-            Color(0xFF2DD4BF),
-            Color(0xFF38BDF8),
-            Color(0xFF6EE7B7),
-            Color(0xFF84CC16),
-            Color(0xFF6CA8FF),
-            Color(0xFF94A3B8)
+    EMERALD_CARBON(
+        id = "emerald_carbon",
+        displayName = "Carbone Émeraude",
+        dark = PaletteScheme(
+            background = Color(0xFF090C0B),
+            card = Color(0xFF111715),
+            cardElevated = Color(0xFF19221F),
+            surfaceHighlight = Color(0xFF24302C),
+            border = Color(0xFF212C28),
+            textPrimary = Color(0xFFF2F7F5),
+            textSecondary = Color(0xFF96A59F),
+            textMuted = Color(0xFF6A7973),
+            accent = Color(0xFF10B981),
+            onAccent = Color(0xFF03140D),
+            accentSoft = Color(0xFF103025),
+            onAccentSoft = Color(0xFFA7F3D0),
+            secondary = Color(0xFF34D399),
+            onSecondary = Color(0xFF04170F),
+            secondarySoft = Color(0xFF14352B),
+            tertiary = Color(0xFF2DD4BF),
+            tertiarySoft = Color(0xFF12322F),
+            highlight = Color(0xFFBEF264),
+            onHighlight = Color(0xFF141C05),
+            highlightSoft = Color(0xFF2A3315),
+            danger = Color(0xFFFF6B6B),
+            dangerSoft = Color(0xFF351D1E),
+            trendGain = Color(0xFF0E6F46),
+            trendLoss = Color(0xFF0F6B66),
+            chartSeries = listOf(
+                Color(0xFF10B981),
+                Color(0xFFBEF264),
+                Color(0xFF2DD4BF),
+                Color(0xFF38BDF8),
+                Color(0xFF6EE7B7),
+                Color(0xFF84CC16),
+                Color(0xFF6CA8FF),
+                Color(0xFF94A3B8)
+            )
+        ),
+        light = PaletteScheme(
+            background = Color(0xFFF3F7F5),
+            card = Color(0xFFFFFFFF),
+            cardElevated = Color(0xFFE8F0EC),
+            surfaceHighlight = Color(0xFFD8E4DE),
+            border = Color(0xFFDAE6E0),
+            textPrimary = Color(0xFF0F1A16),
+            textSecondary = Color(0xFF52635B),
+            textMuted = Color(0xFF7B8C84),
+            accent = Color(0xFF047857),
+            onAccent = Color(0xFFFFFFFF),
+            accentSoft = Color(0xFFDDF3E9),
+            onAccentSoft = Color(0xFF064E3B),
+            secondary = Color(0xFF2A7D70),
+            onSecondary = Color(0xFFFFFFFF),
+            secondarySoft = Color(0xFFDFF1ED),
+            tertiary = Color(0xFF0B6FA4),
+            tertiarySoft = Color(0xFFDDEFFA),
+            highlight = Color(0xFF4D7C0F),
+            onHighlight = Color(0xFFFFFFFF),
+            highlightSoft = Color(0xFFECF5D6),
+            danger = Color(0xFFC62828),
+            dangerSoft = Color(0xFFFCE8E8),
+            trendGain = Color(0xFF047857),
+            trendLoss = Color(0xFF1F6F78),
+            chartSeries = listOf(
+                Color(0xFF047857),
+                Color(0xFF4D7C0F),
+                Color(0xFF0B6FA4),
+                Color(0xFF7A5593),
+                Color(0xFF2A7D70),
+                Color(0xFF8A6D0B),
+                Color(0xFF3F63C4),
+                Color(0xFF64748B)
+            )
         )
     ),
-    AMBER(
-        id = "amber",
-        displayName = "Ambre",
-        accentDark = Color(0xFFF5A623),
-        accentLight = Color(0xFFD97706),
-        accentSoftDark = Color(0xFF332615),
-        accentSoftLight = Color(0xFFFFF4E0),
-        onAccent = Color(0xFF141418),
-        onPrimaryContainerDark = Color(0xFFFDE68A),
-        onPrimaryContainerLight = Color(0xFF78350F),
-        secondaryDark = Color(0xFFFBBF24),
-        secondaryLight = Color(0xFFB45309),
-        secondarySoftDark = Color(0xFF352912),
-        secondarySoftLight = Color(0xFFFEF3C7),
-        onSecondary = Color(0xFF141418),
-        tertiaryDark = Color(0xFFFB923C),
-        tertiaryLight = Color(0xFFC2410C),
-        tertiarySoftDark = Color(0xFF362114),
-        tertiarySoftLight = Color(0xFFFFEDD5),
-        highlightDark = Color(0xFFFDE047),
-        highlightLight = Color(0xFFCA8A04),
-        highlightSoftDark = Color(0xFF362E12),
-        highlightSoftLight = Color(0xFFFEF9C3),
-        onHighlight = Color(0xFF1E1404),
-        trendGainDark = Color(0xFF9A5B0B),
-        trendGainLight = Color(0xFFD97706),
-        trendLossDark = Color(0xFF9A3B14),
-        trendLossLight = Color(0xFFC2410C),
-        chartSeries = listOf(
-            Color(0xFFF5A623),
-            Color(0xFFFBBF24),
-            Color(0xFFFB923C),
-            Color(0xFF38BDF8),
-            Color(0xFFA3E635),
-            Color(0xFF60A5FA),
-            Color(0xFFF472B6),
-            Color(0xFF94A3B8)
+    CRIMSON_FORGE(
+        id = "crimson_forge",
+        displayName = "Forge Carmin",
+        dark = PaletteScheme(
+            background = Color(0xFF0D090A),
+            card = Color(0xFF181113),
+            cardElevated = Color(0xFF22181B),
+            surfaceHighlight = Color(0xFF322428),
+            border = Color(0xFF2E2024),
+            textPrimary = Color(0xFFF9F3F4),
+            textSecondary = Color(0xFFA99BA0),
+            textMuted = Color(0xFF7C6E73),
+            accent = Color(0xFFF43F5E),
+            onAccent = Color(0xFF1A0207),
+            accentSoft = Color(0xFF3A1620),
+            onAccentSoft = Color(0xFFFECDD3),
+            secondary = Color(0xFFFB7185),
+            onSecondary = Color(0xFF24070D),
+            secondarySoft = Color(0xFF3A1B24),
+            tertiary = Color(0xFFE879A6),
+            tertiarySoft = Color(0xFF371B2B),
+            highlight = Color(0xFFFDBA74),
+            onHighlight = Color(0xFF241205),
+            highlightSoft = Color(0xFF38261A),
+            danger = Color(0xFFFF7A1A),
+            dangerSoft = Color(0xFF3A2010),
+            trendGain = Color(0xFF9F2334),
+            trendLoss = Color(0xFF88245B),
+            chartSeries = listOf(
+                Color(0xFFF43F5E),
+                Color(0xFFFDBA74),
+                Color(0xFFF472B6),
+                Color(0xFF38BDF8),
+                Color(0xFFA78BFA),
+                Color(0xFF2DD4BF),
+                Color(0xFFFB7185),
+                Color(0xFF94A3B8)
+            )
+        ),
+        light = PaletteScheme(
+            background = Color(0xFFF8F4F4),
+            card = Color(0xFFFFFDFD),
+            cardElevated = Color(0xFFF2EAEB),
+            surfaceHighlight = Color(0xFFE8DBDD),
+            border = Color(0xFFEADFE0),
+            textPrimary = Color(0xFF1D1214),
+            textSecondary = Color(0xFF68575B),
+            textMuted = Color(0xFF8F7D82),
+            accent = Color(0xFFBE123C),
+            onAccent = Color(0xFFFFFFFF),
+            accentSoft = Color(0xFFFCE4E9),
+            onAccentSoft = Color(0xFF881337),
+            secondary = Color(0xFFC2505A),
+            onSecondary = Color(0xFFFFFFFF),
+            secondarySoft = Color(0xFFFBE7E7),
+            tertiary = Color(0xFFA8326E),
+            tertiarySoft = Color(0xFFF9E4EF),
+            highlight = Color(0xFF8A6200),
+            onHighlight = Color(0xFFFFFFFF),
+            highlightSoft = Color(0xFFF8EED6),
+            danger = Color(0xFFC2410C),
+            dangerSoft = Color(0xFFFDE7DC),
+            trendGain = Color(0xFFBE123C),
+            trendLoss = Color(0xFF9D2466),
+            chartSeries = listOf(
+                Color(0xFFBE123C),
+                Color(0xFF8A6200),
+                Color(0xFFA8326E),
+                Color(0xFF0369A1),
+                Color(0xFF7C3AED),
+                Color(0xFF0D8476),
+                Color(0xFFC2505A),
+                Color(0xFF64748B)
+            )
         )
     ),
-    CORAL(
-        id = "coral",
-        displayName = "Corail",
-        accentDark = Color(0xFFFF5C5C),
-        accentLight = Color(0xFFE11D48),
-        accentSoftDark = Color(0xFF331B1E),
-        accentSoftLight = Color(0xFFFFEAEA),
-        onAccent = Color.White,
-        onPrimaryContainerDark = Color(0xFFFECDD3),
-        onPrimaryContainerLight = Color(0xFF881337),
-        secondaryDark = Color(0xFFFB7185),
-        secondaryLight = Color(0xFFE11D48),
-        secondarySoftDark = Color(0xFF361A22),
-        secondarySoftLight = Color(0xFFFFE4E6),
-        onSecondary = Color.White,
-        tertiaryDark = Color(0xFFF472B6),
-        tertiaryLight = Color(0xFFDB2777),
-        tertiarySoftDark = Color(0xFF36192A),
-        tertiarySoftLight = Color(0xFFFCE7F3),
-        highlightDark = Color(0xFFFDA4AF),
-        highlightLight = Color(0xFFBE123C),
-        highlightSoftDark = Color(0xFF381C22),
-        highlightSoftLight = Color(0xFFFFE4E6),
-        onHighlight = Color(0xFF240A10),
-        trendGainDark = Color(0xFF9F2334),
-        trendGainLight = Color(0xFFE11D48),
-        trendLossDark = Color(0xFF88245B),
-        trendLossLight = Color(0xFFBE185D),
-        chartSeries = listOf(
-            Color(0xFFFF5C5C),
-            Color(0xFFFB7185),
-            Color(0xFFF472B6),
-            Color(0xFF38BDF8),
-            Color(0xFFA78BFA),
-            Color(0xFF2DD4BF),
-            Color(0xFF6CA8FF),
-            Color(0xFF94A3B8)
+    TITANIUM_MONO(
+        id = "titanium_mono",
+        displayName = "Titane Mono",
+        dark = PaletteScheme(
+            background = Color(0xFF080809),
+            card = Color(0xFF131316),
+            cardElevated = Color(0xFF1D1D22),
+            surfaceHighlight = Color(0xFF2A2A30),
+            border = Color(0xFF27272C),
+            textPrimary = Color(0xFFF5F5F7),
+            textSecondary = Color(0xFFA1A1AA),
+            textMuted = Color(0xFF74747D),
+            accent = Color(0xFFF2F2F5),
+            onAccent = Color(0xFF09090B),
+            accentSoft = Color(0xFF2B2B31),
+            onAccentSoft = Color(0xFFF2F2F5),
+            secondary = Color(0xFFA1A1AA),
+            onSecondary = Color(0xFF0E0E11),
+            secondarySoft = Color(0xFF232328),
+            tertiary = Color(0xFF7F9CC4),
+            tertiarySoft = Color(0xFF1C2533),
+            highlight = Color(0xFFD9CDB8),
+            onHighlight = Color(0xFF17140E),
+            highlightSoft = Color(0xFF2C2923),
+            danger = Color(0xFFFF5C5C),
+            dangerSoft = Color(0xFF351B1E),
+            trendGain = Color(0xFF3F5468),
+            trendLoss = Color(0xFF63564A),
+            chartSeries = listOf(
+                Color(0xFFF2F2F5),
+                Color(0xFF8FB3D9),
+                Color(0xFFD9C39A),
+                Color(0xFF9CC5B0),
+                Color(0xFFC3A8D1),
+                Color(0xFFD99E94),
+                Color(0xFFA1A1AA),
+                Color(0xFF6F7F95)
+            )
+        ),
+        light = PaletteScheme(
+            background = Color(0xFFF4F4F6),
+            card = Color(0xFFFFFFFF),
+            cardElevated = Color(0xFFEBEBEE),
+            surfaceHighlight = Color(0xFFDCDCE1),
+            border = Color(0xFFDEDEE3),
+            textPrimary = Color(0xFF111113),
+            textSecondary = Color(0xFF57575F),
+            textMuted = Color(0xFF85858E),
+            accent = Color(0xFF18181B),
+            onAccent = Color(0xFFFAFAFA),
+            accentSoft = Color(0xFFE4E4E8),
+            onAccentSoft = Color(0xFF18181B),
+            secondary = Color(0xFF52525B),
+            onSecondary = Color(0xFFFAFAFA),
+            secondarySoft = Color(0xFFE9E9ED),
+            tertiary = Color(0xFF3F6A9A),
+            tertiarySoft = Color(0xFFE3ECF6),
+            highlight = Color(0xFF7A6748),
+            onHighlight = Color(0xFFFFFFFF),
+            highlightSoft = Color(0xFFF1ECE2),
+            danger = Color(0xFFC62828),
+            dangerSoft = Color(0xFFFCE8E8),
+            trendGain = Color(0xFF3F5468),
+            trendLoss = Color(0xFF6E5D4C),
+            chartSeries = listOf(
+                Color(0xFF18181B),
+                Color(0xFF3F6A9A),
+                Color(0xFF8A6A35),
+                Color(0xFF3C7A5E),
+                Color(0xFF7A5593),
+                Color(0xFFA4513F),
+                Color(0xFF71717A),
+                Color(0xFF52627A)
+            )
+        )
+    ),
+    AMETHYST_PULSE(
+        id = "amethyst_pulse",
+        displayName = "Améthyste",
+        dark = PaletteScheme(
+            background = Color(0xFF0B0912),
+            card = Color(0xFF151121),
+            cardElevated = Color(0xFF1E1830),
+            surfaceHighlight = Color(0xFF2B2344),
+            border = Color(0xFF271F3D),
+            textPrimary = Color(0xFFF5F3FB),
+            textSecondary = Color(0xFFA49DB8),
+            textMuted = Color(0xFF756D8B),
+            accent = Color(0xFFA78BFA),
+            onAccent = Color(0xFF140A2E),
+            accentSoft = Color(0xFF2B2150),
+            onAccentSoft = Color(0xFFDDD3FF),
+            secondary = Color(0xFFC084FC),
+            onSecondary = Color(0xFF1D0A30),
+            secondarySoft = Color(0xFF301E4A),
+            tertiary = Color(0xFF6FA0FF),
+            tertiarySoft = Color(0xFF182646),
+            highlight = Color(0xFFF0ABFC),
+            onHighlight = Color(0xFF2A0A30),
+            highlightSoft = Color(0xFF3A1F45),
+            danger = Color(0xFFFF6B7A),
+            dangerSoft = Color(0xFF371B2A),
+            trendGain = Color(0xFF5B3FC4),
+            trendLoss = Color(0xFF8A2F82),
+            chartSeries = listOf(
+                Color(0xFFA78BFA),
+                Color(0xFFF0ABFC),
+                Color(0xFF6FA0FF),
+                Color(0xFF5CE1E6),
+                Color(0xFFC084FC),
+                Color(0xFFFDBA74),
+                Color(0xFFF9A8D4),
+                Color(0xFF94A3B8)
+            )
+        ),
+        light = PaletteScheme(
+            background = Color(0xFFF6F4FA),
+            card = Color(0xFFFFFFFF),
+            cardElevated = Color(0xFFEEEAF6),
+            surfaceHighlight = Color(0xFFE0D9EE),
+            border = Color(0xFFE3DDF0),
+            textPrimary = Color(0xFF17121F),
+            textSecondary = Color(0xFF5F5770),
+            textMuted = Color(0xFF8A819C),
+            accent = Color(0xFF6D28D9),
+            onAccent = Color(0xFFFFFFFF),
+            accentSoft = Color(0xFFEDE6FD),
+            onAccentSoft = Color(0xFF4C1D95),
+            secondary = Color(0xFF7A5FD0),
+            onSecondary = Color(0xFFFFFFFF),
+            secondarySoft = Color(0xFFEDE9FB),
+            tertiary = Color(0xFF2F6FC4),
+            tertiarySoft = Color(0xFFE2EDFB),
+            highlight = Color(0xFFA21CAF),
+            onHighlight = Color(0xFFFFFFFF),
+            highlightSoft = Color(0xFFF9E6FB),
+            danger = Color(0xFFC62839),
+            dangerSoft = Color(0xFFFCE8EA),
+            trendGain = Color(0xFF6D28D9),
+            trendLoss = Color(0xFFA3338F),
+            chartSeries = listOf(
+                Color(0xFF6D28D9),
+                Color(0xFFA21CAF),
+                Color(0xFF2F6FC4),
+                Color(0xFF0E7C86),
+                Color(0xFF9A5BD6),
+                Color(0xFFB45309),
+                Color(0xFFB83280),
+                Color(0xFF64748B)
+            )
         )
     );
 
+    fun scheme(darkTheme: Boolean): PaletteScheme = if (darkTheme) dark else light
+
     companion object {
+        /** Successeur direct de l'ancien violet par défaut : un profil sans choix enregistré garde sa teinte. */
+        val DEFAULT: AppColorPalette = AMETHYST_PULSE
+
+        /** Identifiants enregistrés par les versions <= 1.0.1. */
+        private val LEGACY_IDS: Map<String, AppColorPalette> = mapOf(
+            "violet" to AMETHYST_PULSE,
+            "blue" to MIDNIGHT_COBALT,
+            "emerald" to EMERALD_CARBON,
+            "amber" to OBSIDIAN_GOLD,
+            "coral" to CRIMSON_FORGE
+        )
+
+        /** Ne lève jamais d'exception : ancien identifiant converti, valeur inconnue ou vide vers [DEFAULT]. */
         fun fromId(id: String?): AppColorPalette =
-            entries.firstOrNull { it.id == id } ?: VIOLET
+            entries.firstOrNull { it.id == id } ?: LEGACY_IDS[id] ?: DEFAULT
     }
 }

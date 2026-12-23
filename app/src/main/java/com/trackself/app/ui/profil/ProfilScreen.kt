@@ -4,21 +4,13 @@ import com.trackself.app.ui.components.TrackSelfIcons
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -28,8 +20,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -78,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -103,9 +94,7 @@ import com.trackself.app.ui.components.TrackSelfNumericKeypadOverlay
 import com.trackself.app.ui.components.applyNumericKeypadBackspace
 import com.trackself.app.ui.components.applyNumericKeypadInput
 import com.trackself.app.ui.components.applyNumericKeypadStep
-import com.trackself.app.ui.components.pressScale
 import com.trackself.app.ui.suivi.SamsungHealthImportLauncherDialog
-import com.trackself.app.ui.theme.AppColorPalette
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
 import com.trackself.app.util.FormatUtils
 import com.trackself.app.workout.RestTimerController
@@ -300,9 +289,10 @@ fun ProfilScreen(
                     HorizontalDivider(color = colors.border)
                     Spacer(Modifier.height(14.dp))
 
-                    PaletteSelectorBlock(
+                    PaletteSelectorSection(
                         selectedPalette = prefs.colorPalette,
                         isDarkMode = prefs.isDarkMode,
+                        isVisible = isActivePage,
                         onSelectPalette = { palette ->
                             scope.launch { preferences.setColorPalette(palette) }
                         }
@@ -863,16 +853,14 @@ private fun ThemeModeSegmentedToggle(
         ),
         label = "themeTogglePillOffset"
     )
-    val lightTint by animateColorAsState(
-        targetValue = if (!isDarkMode) colors.textPrimary else colors.textSecondary,
+    // Anime la sélection et non la couleur, pour rester synchrone avec le fondu du thème.
+    val darkFraction by animateFloatAsState(
+        targetValue = if (isDarkMode) 1f else 0f,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "themeLightTint"
+        label = "themeToggleTint"
     )
-    val darkTint by animateColorAsState(
-        targetValue = if (isDarkMode) colors.textPrimary else colors.textSecondary,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "themeDarkTint"
-    )
+    val lightTint = lerp(colors.textPrimary, colors.textSecondary, darkFraction)
+    val darkTint = lerp(colors.textSecondary, colors.textPrimary, darkFraction)
     val lightInteraction = remember { MutableInteractionSource() }
     val darkInteraction = remember { MutableInteractionSource() }
 
@@ -952,137 +940,6 @@ private fun ThemeModeSegmentedToggle(
                 )
             }
         }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PaletteSelectorBlock(
-    selectedPalette: AppColorPalette,
-    isDarkMode: Boolean,
-    onSelectPalette: (AppColorPalette) -> Unit
-) {
-    val colors = TrackSelfThemeTokens.colors
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(colors.accentSoft),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = TrackSelfIcons.Palette,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = "Palette",
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.textPrimary,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = selectedPalette.displayName,
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.textSecondary,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AppColorPalette.entries.forEach { palette ->
-                val selected = palette == selectedPalette
-                val swatch = if (isDarkMode) palette.accentDark else palette.accentLight
-                val chipInteraction = remember(palette) { MutableInteractionSource() }
-                val chipBg by animateColorAsState(
-                    targetValue = if (selected) colors.surfaceHighlight else colors.cardElevated,
-                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                    label = "paletteChipBg"
-                )
-                val chipBorder by animateColorAsState(
-                    targetValue = if (selected) colors.accent else colors.border,
-                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                    label = "paletteChipBorder"
-                )
-                val chipTextColor by animateColorAsState(
-                    targetValue = if (selected) colors.textPrimary else colors.textSecondary,
-                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                    label = "paletteChipText"
-                )
-                Row(
-                    modifier = Modifier
-                        .pressScale(pressedScale = 0.96f, interactionSource = chipInteraction)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(chipBg)
-                        .border(
-                            width = if (selected) 1.5.dp else 1.dp,
-                            color = chipBorder,
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        .clickable(
-                            interactionSource = chipInteraction,
-                            indication = null
-                        ) { onSelectPalette(palette) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(swatch)
-                    )
-                    Text(
-                        text = palette.displayName,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = chipTextColor,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    AnimatedVisibility(
-                        visible = selected,
-                        enter = scaleIn(
-                            initialScale = 0.5f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            )
-                        ) + fadeIn(tween(durationMillis = 140)) + expandHorizontally(tween(durationMillis = 160)),
-                        exit = scaleOut(
-                            targetScale = 0.6f,
-                            animationSpec = tween(durationMillis = 120)
-                        ) + fadeOut(tween(durationMillis = 120)) + shrinkHorizontally(tween(durationMillis = 140))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                }
-            }
-        }
-
     }
 }
 

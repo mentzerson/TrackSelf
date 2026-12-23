@@ -19,7 +19,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 data class UserPrefsState(
     val isDarkMode: Boolean = true,
-    val colorPalette: AppColorPalette = AppColorPalette.VIOLET,
+    val colorPalette: AppColorPalette = AppColorPalette.DEFAULT,
     val userName: String = "Mon profil",
     val stepGoal: Int = 10_000,
     val sleepGoalMinutes: Int = 480, // 8h00

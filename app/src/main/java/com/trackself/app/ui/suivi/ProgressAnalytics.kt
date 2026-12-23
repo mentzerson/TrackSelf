@@ -64,7 +64,7 @@ data class AnalyticsFilterState(
     }
 }
 
-val defaultAnalyticsPalette: List<Color> = AppColorPalette.VIOLET.chartSeries
+val defaultAnalyticsPalette: List<Color> = AppColorPalette.DEFAULT.dark.chartSeries
 
 val muscleRegions: List<String> = listOf(
     "Épaules",
