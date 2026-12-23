@@ -661,9 +661,11 @@ fun ActiveWorkoutScreen(
 
         val sortedItems = loaded.items.sortedBy { it.link.sortOrder }
         val prevLogsByExercise = withContext(Dispatchers.IO) {
-            initialPrevLogs ?: sortedItems.associate {
-                it.exercise.id to repository.getLastSessionLogsForExercise(it.exercise.id)
-            }
+            initialPrevLogs ?: repository.getReferenceSetsForExercises(
+                exerciseIds = sortedItems.map { it.exercise.id },
+                templateId = templateId,
+                templateName = loaded.template.name
+            )
         }
         val enrichedBlocks = buildActiveBlocks(sortedItems, prevLogsByExercise)
 
@@ -1298,7 +1300,11 @@ fun ActiveWorkoutScreen(
                                 } else {
                                     if (block.sets.isNotEmpty() && block.sets.all { it.baselineWeightKg == null && it.baselineReps == null }) {
                                         Text(
-                                            text = "Première fois sur cet exercice",
+                                            text = if (templateId > 0L) {
+                                                "Première fois sur cet exercice dans ce modèle"
+                                            } else {
+                                                "Première fois sur cet exercice"
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = colors.textMuted
                                         )
@@ -1914,7 +1920,11 @@ fun ActiveWorkoutScreen(
                 val targetLinkId = targetBlock.templateExerciseId
                 scope.launch {
                     val prevLogs = withContext(Dispatchers.IO) {
-                        repository.getLastSessionLogsForExercise(newEx.id)
+                        repository.getReferenceSetsForExercises(
+                            exerciseIds = listOf(newEx.id),
+                            templateId = templateId,
+                            templateName = templateName
+                        )[newEx.id].orEmpty()
                     }
                     val liveIdx = blocks.indexOfFirst { it.templateExerciseId == targetLinkId }
                     if (liveIdx !in blocks.indices) return@launch

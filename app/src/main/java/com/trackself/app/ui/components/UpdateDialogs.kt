@@ -1,7 +1,7 @@
 package com.trackself.app.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -24,7 +25,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -41,7 +42,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.trackself.app.data.update.AppChangelog
 import com.trackself.app.data.update.GitHubReleaseInfo
 import com.trackself.app.data.update.UpdateCheckState
@@ -67,107 +71,151 @@ fun UpdateAvailableDialog(
     val isReady = readyState != null && readyState.release.tagName == release.tagName
     val errorState = updateState as? UpdateCheckState.Error
     val hasApk = !release.apkDownloadUrl.isNullOrBlank()
+    val sizeLabel = release.apkSizeBytes
+        ?.takeIf { hasApk && it > 0L }
+        ?.let { String.format(Locale.FRANCE, "%.1f Mo", it / (1024.0 * 1024.0)) }
+    val showSubtitle = release.title.isNotBlank() &&
+        !release.title.equals("TrackSelf v${release.versionName}", ignoreCase = true) &&
+        !release.title.equals("v${release.versionName}", ignoreCase = true) &&
+        !release.title.equals(release.tagName, ignoreCase = true)
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = {
             if (!isDownloading) onDismiss()
         },
-        containerColor = colors.card,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 380.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = colors.card,
+            border = BorderStroke(1.dp, colors.border),
+            tonalElevation = 0.dp,
+            shadowElevation = 10.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.accentSoft),
-                    contentAlignment = Alignment.Center
+                // Compact header: icon + title + version badge (+ APK size inline)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = if (isReady) Icons.Rounded.Check else TrackSelfIcons.Download,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Mise à jour disponible",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                    Spacer(Modifier.height(2.dp))
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(colors.accentSoft)
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isReady) colors.emeraldSoft else colors.accentSoft),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "v${currentVersion.removeSuffix("-debug")} → v${release.versionName}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.accent
+                        Icon(
+                            imageVector = if (isReady) Icons.Rounded.Check else TrackSelfIcons.Download,
+                            contentDescription = null,
+                            tint = if (isReady) colors.emerald else colors.accent,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Mise à jour disponible",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(colors.accentSoft)
+                                    .padding(horizontal = 7.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = "v${currentVersion.removeSuffix("-debug")} → v${release.versionName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.accent,
+                                    maxLines = 1
+                                )
+                            }
+                            if (sizeLabel != null) {
+                                Text(
+                                    text = sizeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textMuted,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (release.title.isNotBlank()) {
+
+                if (showSubtitle) {
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         text = release.title,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 220.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.cardElevated)
-                        .border(1.dp, colors.border, RoundedCornerShape(14.dp))
-                        .padding(12.dp)
-                        .verticalScroll(rememberScrollState())
+                Spacer(Modifier.height(10.dp))
+
+                // Scrollable Markdown release notes container
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.cardElevated,
+                    border = BorderStroke(1.dp, colors.border)
                 ) {
-                    Text(
-                        text = release.releaseNotes.ifBlank {
+                    ReleaseNotesMarkdownContent(
+                        markdown = release.releaseNotes.ifBlank {
                             "Nouvelle version disponible sur GitHub Releases."
                         },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp, max = 260.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 11.dp, vertical = 10.dp)
                     )
                 }
 
+                // Compact dynamic status section (only shown when active)
                 when {
                     isDownloading -> {
                         val progress = downloadingState?.progress
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Spacer(Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Téléchargement de la mise à jour…",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = "Téléchargement…",
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = colors.textSecondary
                                 )
                                 if (progress != null) {
                                     Text(
                                         text = "${(progress * 100).toInt()} %",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = colors.accent
                                     )
@@ -178,7 +226,7 @@ fun UpdateAvailableDialog(
                                     progress = { progress },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(6.dp)
+                                        .height(5.dp)
                                         .clip(RoundedCornerShape(999.dp)),
                                     color = colors.accent,
                                     trackColor = colors.accentSoft
@@ -187,7 +235,7 @@ fun UpdateAvailableDialog(
                                 LinearProgressIndicator(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(6.dp)
+                                        .height(5.dp)
                                         .clip(RoundedCornerShape(999.dp)),
                                     color = colors.accent,
                                     trackColor = colors.accentSoft
@@ -197,116 +245,161 @@ fun UpdateAvailableDialog(
                     }
 
                     isReady -> {
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "Téléchargement terminé. Tu peux lancer l'installation.",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "Téléchargement terminé. Prêt à installer.",
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Medium,
                             color = colors.emerald
                         )
                     }
 
                     errorState != null -> {
-                        Text(
-                            text = errorState.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.danger
-                        )
-                    }
-
-                    hasApk && release.apkSizeBytes != null -> {
-                        val sizeMb = String.format(
-                            Locale.FRANCE,
-                            "%.1f Mo",
-                            release.apkSizeBytes / (1024.0 * 1024.0)
-                        )
-                        Text(
-                            text = "Taille du téléchargement : $sizeMb",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textMuted
-                        )
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.dangerSoft)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = errorState.message,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.danger
+                            )
+                        }
                     }
                 }
 
-                if (!isDownloading) {
-                    TextButton(
-                        onClick = { onIgnoreVersion(release.tagName) },
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                    ) {
-                        Text(
-                            text = "Ignorer cette version",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.textMuted
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            when {
-                isDownloading -> {
-                    Button(
-                        onClick = {},
-                        enabled = false,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.onAccent,
-                            disabledContainerColor = colors.accentSoft,
-                            disabledContentColor = colors.accent
-                        ),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("En cours…", fontWeight = FontWeight.SemiBold)
-                    }
-                }
+                Spacer(Modifier.height(10.dp))
 
-                isReady && readyState != null -> {
-                    Button(
-                        onClick = { onInstallReadyApk(readyState.apkFile) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.onAccent
-                        ),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Installer maintenant", fontWeight = FontWeight.SemiBold)
+                // Compact action bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!isDownloading) {
+                        TextButton(
+                            onClick = { onIgnoreVersion(release.tagName) },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text(
+                                text = "Ignorer",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textMuted,
+                                maxLines = 1
+                            )
+                        }
                     }
-                }
 
-                hasApk -> {
-                    Button(
-                        onClick = { onDownloadAndInstall(release) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.onAccent
-                        ),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Mettre à jour", fontWeight = FontWeight.SemiBold)
-                    }
-                }
+                    Spacer(Modifier.weight(1f))
 
-                else -> {
-                    Button(
-                        onClick = { onOpenReleasePage(release.htmlUrl) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.onAccent
-                        ),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Voir sur GitHub", fontWeight = FontWeight.SemiBold)
+                    if (!isDownloading) {
+                        TextButton(
+                            onClick = onDismiss,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text(
+                                text = "Plus tard",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textSecondary,
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
                     }
-                }
-            }
-        },
-        dismissButton = {
-            if (!isDownloading) {
-                TextButton(onClick = onDismiss) {
-                    Text("Plus tard", color = colors.textSecondary)
+
+                    when {
+                        isDownloading -> {
+                            Button(
+                                onClick = {},
+                                enabled = false,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.accent,
+                                    contentColor = colors.onAccent,
+                                    disabledContainerColor = colors.accentSoft,
+                                    disabledContentColor = colors.accent
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text(
+                                    text = "En cours…",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        isReady -> {
+                            Button(
+                                onClick = { onInstallReadyApk(readyState.apkFile) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.accent,
+                                    contentColor = colors.onAccent
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text(
+                                    text = "Installer",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        hasApk -> {
+                            Button(
+                                onClick = { onDownloadAndInstall(release) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.accent,
+                                    contentColor = colors.onAccent
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text(
+                                    text = "Mettre à jour",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        else -> {
+                            Button(
+                                onClick = { onOpenReleasePage(release.htmlUrl) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.accent,
+                                    contentColor = colors.onAccent
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text(
+                                    text = "Voir sur GitHub",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

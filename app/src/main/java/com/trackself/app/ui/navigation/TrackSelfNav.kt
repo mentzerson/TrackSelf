@@ -363,7 +363,11 @@ fun TrackSelfRoot(
                                             val template = templates.firstOrNull { it.template.id == id }
                                             val prevLogs = withContext(Dispatchers.IO) {
                                                 val ids = template?.items?.map { it.exercise.id }.orEmpty()
-                                                container.repository.getLastSessionLogsForExercises(ids)
+                                                container.repository.getReferenceSetsForExercises(
+                                                    exerciseIds = ids,
+                                                    templateId = id,
+                                                    templateName = template?.template?.name.orEmpty()
+                                                )
                                             }
                                             preloadedWorkoutTemplateId = id
                                             preloadedWorkoutPrevLogs = prevLogs

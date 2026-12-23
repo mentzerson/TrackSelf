@@ -16,10 +16,33 @@ class GitHubUpdateManagerTest {
         assertEquals(SemVer(2, 1, 0), SemVer.parse("V2.1"))
         assertEquals(SemVer(1, 0, 0), SemVer.parse("1.0.0-debug"))
         assertEquals(SemVer(1, 4, 2), SemVer.parse("v1.4.2+build42"))
+        assertEquals(SemVer(1, 0, 2), SemVer.parse("v.1.0.2"))
+        assertEquals(SemVer(1, 1, 0), SemVer.parse("  v. 1.1.0 "))
+        assertEquals(SemVer(1, 0, 2), SemVer.parse("vv.1.0.2"))
+        assertEquals(SemVer(1, 1, 0), SemVer.parse("V.v 1.1.0-beta.1"))
         assertNull(SemVer.parse(""))
+        assertNull(SemVer.parse("v."))
+        assertNull(SemVer.parse("   "))
         assertNull(SemVer.parse("invalid"))
         assertNull(SemVer.parse("1"))
         assertNull(SemVer.parse("1.2.3.4"))
+    }
+
+    @Test
+    fun normalizeReleaseTag_handlesCommonGitHubTagTypos() {
+        assertEquals("1.0.2", normalizeReleaseTag("v1.0.2"))
+        assertEquals("1.0.2", normalizeReleaseTag("V1.0.2"))
+        assertEquals("1.0.2", normalizeReleaseTag("v.1.0.2"))
+        assertEquals("1.1.0", normalizeReleaseTag("  v. 1.1.0 "))
+        assertEquals("1.1.0", normalizeReleaseTag("vv1.1.0"))
+        assertEquals("1.0.1", normalizeReleaseTag("1.0.1"))
+        assertEquals("1.1.0-beta.1", normalizeReleaseTag("v1.1.0-beta.1"))
+        assertEquals("1.1.0-beta.1", normalizeReleaseTag("v.1.1.0-beta.1"))
+        assertEquals("1.4.2+build42", normalizeReleaseTag("V.1.4.2+build42"))
+        assertEquals("", normalizeReleaseTag(""))
+        assertEquals("", normalizeReleaseTag("v."))
+        assertEquals("", normalizeReleaseTag("   .. V "))
+        assertEquals("version-1.0", normalizeReleaseTag("version-1.0"))
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.trackself.app.data.db
 
 import androidx.room.Dao
 import androidx.room.Delete
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -123,39 +124,43 @@ interface WorkoutSessionDao {
     @Query("SELECT * FROM workout_set_logs WHERE exerciseId = :exerciseId ORDER BY loggedAt ASC")
     fun observeLogsForExercise(exerciseId: Long): Flow<List<WorkoutSetLogEntity>>
 
+    /** Every session in which each exercise was logged, newest first (see selectReferenceSession). */
     @Query(
         """
-        SELECT * FROM workout_set_logs
-        WHERE exerciseId = :exerciseId
-        AND sessionId = (
-            SELECT sessionId FROM workout_set_logs
-            WHERE exerciseId = :exerciseId AND sessionId != :excludeSessionId
-            ORDER BY loggedAt DESC LIMIT 1
-        )
-        ORDER BY setNumber ASC
+        SELECT DISTINCT l.exerciseId, s.id AS sessionId, s.templateId, s.templateName,
+            s.finishedAt, s.totalVolumeKg
+        FROM workout_set_logs l
+        INNER JOIN workout_sessions s ON s.id = l.sessionId
+        WHERE l.exerciseId IN (:exerciseIds)
+        ORDER BY s.finishedAt DESC, s.id DESC
         """
     )
-    suspend fun getLastSessionLogsForExercise(
-        exerciseId: Long,
-        excludeSessionId: Long = -1L
-    ): List<WorkoutSetLogEntity>
+    suspend fun getSessionRefsForExercises(exerciseIds: List<Long>): List<ExerciseSessionRefRow>
+
+    /** Sessions of a template, plus sessions without templateId but with exactly the same name. */
+    @Query(
+        """
+        SELECT id AS sessionId, templateId, templateName, finishedAt, totalVolumeKg
+        FROM workout_sessions
+        WHERE templateId = :templateId OR (templateId IS NULL AND templateName = :templateName)
+        ORDER BY finishedAt DESC, id DESC
+        """
+    )
+    suspend fun getSessionRefsForTemplate(
+        templateId: Long,
+        templateName: String
+    ): List<SessionRefRow>
 
     @Query(
         """
-        SELECT l.* FROM workout_set_logs l
-        INNER JOIN (
-            SELECT exerciseId, MAX(loggedAt) AS maxLoggedAt
-            FROM workout_set_logs
-            WHERE exerciseId IN (:exerciseIds) AND sessionId != :excludeSessionId
-            GROUP BY exerciseId
-        ) latest ON l.exerciseId = latest.exerciseId AND l.loggedAt = latest.maxLoggedAt
-        WHERE l.sessionId != :excludeSessionId
-        ORDER BY l.exerciseId ASC, l.setNumber ASC
+        SELECT * FROM workout_set_logs
+        WHERE sessionId IN (:sessionIds) AND exerciseId IN (:exerciseIds)
+        ORDER BY exerciseId ASC, setNumber ASC, id ASC
         """
     )
-    suspend fun getLastSessionLogsForExercises(
-        exerciseIds: List<Long>,
-        excludeSessionId: Long = -1L
+    suspend fun getSetLogsForSessions(
+        sessionIds: List<Long>,
+        exerciseIds: List<Long>
     ): List<WorkoutSetLogEntity>
 
     @Query(
@@ -165,31 +170,6 @@ interface WorkoutSessionDao {
         """
     )
     suspend fun getPreviousMaxWeight(exerciseId: Long, excludeSessionId: Long): Double?
-
-    @Query(
-        """
-        SELECT exerciseId, MAX(weightKg) AS maxWeightKg
-        FROM workout_set_logs
-        WHERE exerciseId IN (:exerciseIds) AND sessionId != :excludeSessionId
-        GROUP BY exerciseId
-        """
-    )
-    suspend fun getPreviousMaxWeights(
-        exerciseIds: List<Long>,
-        excludeSessionId: Long
-    ): List<ExerciseMaxWeightRow>
-
-    @Query(
-        """
-        SELECT * FROM workout_sessions
-        WHERE templateId = :templateId AND id != :excludeSessionId
-        ORDER BY finishedAt DESC LIMIT 1
-        """
-    )
-    suspend fun getPreviousSessionForTemplate(
-        templateId: Long,
-        excludeSessionId: Long
-    ): WorkoutSessionEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSession(session: WorkoutSessionEntity): Long
@@ -273,7 +253,16 @@ interface DailyHealthDao {
     suspend fun deleteAll()
 }
 
-data class ExerciseMaxWeightRow(
+/** Lightweight session header used to pick a progressive overload reference. */
+data class SessionRefRow(
+    val sessionId: Long,
+    val templateId: Long?,
+    val templateName: String,
+    val finishedAt: Long,
+    val totalVolumeKg: Double
+)
+
+data class ExerciseSessionRefRow(
     val exerciseId: Long,
-    val maxWeightKg: Double
+    @Embedded val session: SessionRefRow
 )

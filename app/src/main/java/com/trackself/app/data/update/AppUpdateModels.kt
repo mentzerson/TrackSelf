@@ -4,6 +4,15 @@ import java.io.File
 import java.net.URI
 import java.util.Locale
 
+private val TAG_LEADING_NOISE_REGEX = Regex("^[vV.\\s]+(?=\\d)")
+
+fun normalizeReleaseTag(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    val stripped = trimmed.replaceFirst(TAG_LEADING_NOISE_REGEX, "").trim()
+    return if (stripped.all { it == 'v' || it == 'V' || it == '.' || it.isWhitespace() }) "" else stripped
+}
+
 data class SemVer(
     val major: Int,
     val minor: Int,
@@ -18,10 +27,7 @@ data class SemVer(
 
     companion object {
         fun parse(raw: String): SemVer? {
-            val cleaned = raw
-                .trim()
-                .removePrefix("v")
-                .removePrefix("V")
+            val cleaned = normalizeReleaseTag(raw)
                 .substringBefore('-')
                 .substringBefore('+')
                 .trim()

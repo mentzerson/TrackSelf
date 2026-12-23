@@ -198,7 +198,8 @@ class GitHubUpdateManager(
         val tagName = json.optString("tag_name").trim()
         if (tagName.isEmpty()) return null
 
-        val versionName = tagName.removePrefix("v").removePrefix("V").trim()
+        val versionName = normalizeReleaseTag(tagName)
+        if (versionName.isEmpty()) return null
         val title = json.optString("name").trim().ifEmpty { "TrackSelf v$versionName" }
         val notes = json.optString("body").trim()
         val rawHtmlUrl = json.optString("html_url").trim()

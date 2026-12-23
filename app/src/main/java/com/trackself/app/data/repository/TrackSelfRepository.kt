@@ -5,6 +5,7 @@ import com.trackself.app.data.db.BodyCheckInEntity
 import com.trackself.app.data.db.DailyHealthLogEntity
 import com.trackself.app.data.db.ExerciseEntity
 import com.trackself.app.data.db.ExerciseSeedData
+import com.trackself.app.data.db.SessionRefRow
 import com.trackself.app.data.db.TemplateExerciseEntity
 import com.trackself.app.data.db.TrackSelfDatabase
 import com.trackself.app.data.db.WorkoutSessionEntity
@@ -226,20 +227,39 @@ class TrackSelfRepository(
     fun observeExerciseLogs(exerciseId: Long): Flow<List<WorkoutSetLogEntity>> =
         sessionDao.observeLogsForExercise(exerciseId).distinctUntilChanged()
 
-    suspend fun getLastSessionLogsForExercise(exerciseId: Long): List<WorkoutSetLogEntity> =
-        sessionDao.getLastSessionLogsForExercise(exerciseId)
+    /**
+     * Last performance of each exercise within the given template, used for the per-set reminder
+     * and progressive overload. Exercises never done in this template are absent from the map.
+     * A null (or non-positive) [templateId] means "no template" and looks at all sessions.
+     */
+    suspend fun getReferenceSetsForExercises(
+        exerciseIds: List<Long>,
+        templateId: Long?,
+        templateName: String
+    ): Map<Long, List<WorkoutSetLogEntity>> =
+        loadReferenceSets(exerciseIds, templateId?.takeIf { it > 0L }, templateName, evaluated = null)
 
-    suspend fun getLastSessionLogsForExercises(
-        exerciseIds: List<Long>
+    private suspend fun loadReferenceSets(
+        exerciseIds: List<Long>,
+        templateId: Long?,
+        templateName: String,
+        evaluated: SessionRefRow?
     ): Map<Long, List<WorkoutSetLogEntity>> {
         val distinctIds = exerciseIds.distinct()
         if (distinctIds.isEmpty()) return emptyMap()
-        return sessionDao.getLastSessionLogsForExercises(distinctIds)
-            .groupBy { it.exerciseId }
-            .mapValues { (_, logs) ->
-                val latestSessionId = logs.maxOfOrNull { it.sessionId } ?: return@mapValues emptyList()
-                logs.filter { it.sessionId == latestSessionId }.sortedBy { it.setNumber }
+        val referenceSessionIds = sessionDao.getSessionRefsForExercises(distinctIds)
+            .groupBy({ it.exerciseId }, { it.session })
+            .mapNotNull { (exerciseId, candidates) ->
+                selectReferenceSession(candidates, templateId, templateName, evaluated)
+                    ?.let { exerciseId to it.sessionId }
             }
+            .toMap()
+        if (referenceSessionIds.isEmpty()) return emptyMap()
+        val logs = sessionDao.getSetLogsForSessions(
+            sessionIds = referenceSessionIds.values.distinct(),
+            exerciseIds = referenceSessionIds.keys.toList()
+        )
+        return pickReferenceSets(logs, referenceSessionIds)
     }
 
     suspend fun saveCompletedWorkout(
@@ -250,6 +270,7 @@ class TrackSelfRepository(
         sets: List<WorkoutSetLogEntity>,
         exerciseNotes: Map<Long, String>
     ): Long = db.withTransaction {
+        val linkedTemplateId = templateId?.takeIf { it > 0L }
         val completedSets = sets.filter { it.isCompleted }
         val totalVolume = completedSets.sumOf { it.weightKg * it.reps }
         val durationSec = ((finishedAt - startedAt) / 1000L).coerceAtLeast(1L)
@@ -257,7 +278,7 @@ class TrackSelfRepository(
 
         val sessionId = sessionDao.insertSession(
             WorkoutSessionEntity(
-                templateId = templateId,
+                templateId = linkedTemplateId,
                 templateName = templateName,
                 startedAt = startedAt,
                 finishedAt = finishedAt,
@@ -271,8 +292,8 @@ class TrackSelfRepository(
         val logsToInsert = completedSets.map { it.copy(sessionId = sessionId) }
         sessionDao.insertSetLogs(logsToInsert)
 
-        if (templateId != null) {
-            templateDao.updateLastPerformed(templateId, finishedAt)
+        if (linkedTemplateId != null) {
+            templateDao.updateLastPerformed(linkedTemplateId, finishedAt)
         }
 
         exerciseNotes.forEach { (exerciseId, note) ->
@@ -286,46 +307,41 @@ class TrackSelfRepository(
         val data = sessionDao.getSessionWithSets(sessionId) ?: return null
         val session = data.session
 
-        // Compare total volume against previous session of the same template
+        val evaluated = SessionRefRow(
+            sessionId = session.id,
+            templateId = session.templateId,
+            templateName = session.templateName,
+            finishedAt = session.finishedAt,
+            totalVolumeKg = session.totalVolumeKg
+        )
+
+        // Compare total volume against the previous (strictly older) session of the same template
         val volumePercent = if (session.templateId != null && session.totalVolumeKg > 0.0) {
-            val prev = sessionDao.getPreviousSessionForTemplate(session.templateId, session.id)
+            val prev = selectReferenceSession(
+                candidates = sessionDao.getSessionRefsForTemplate(session.templateId, session.templateName),
+                templateId = session.templateId,
+                templateName = session.templateName,
+                evaluated = evaluated
+            )
             if (prev != null && prev.totalVolumeKg > 0.0) {
                 (((session.totalVolumeKg - prev.totalVolumeKg) / prev.totalVolumeKg) * 100.0).roundToInt()
             } else null
         } else null
 
-        // Detect progressed exercises (beat previous max weight on that exercise)
-        val grouped = data.sets.groupBy { it.exerciseId }
-        val exerciseIdsWithWeight = grouped.entries
-            .filter { (_, exSets) -> (exSets.maxOfOrNull { it.weightKg } ?: 0.0) > 0.0 }
-            .map { it.key }
-        val prevMaxByExercise = if (exerciseIdsWithWeight.isNotEmpty()) {
-            sessionDao.getPreviousMaxWeights(exerciseIdsWithWeight, session.id)
-                .associate { it.exerciseId to it.maxWeightKg }
-        } else {
-            emptyMap()
-        }
-        val progressed = mutableListOf<ExerciseProgressItem>()
-        for ((exerciseId, exSets) in grouped) {
-            val currentMax = exSets.maxOfOrNull { it.weightKg } ?: continue
-            if (currentMax <= 0.0) continue
-            val prevMax = prevMaxByExercise[exerciseId]
-            if (prevMax != null && currentMax > prevMax) {
-                progressed.add(
-                    ExerciseProgressItem(
-                        exerciseName = exSets.first().exerciseName,
-                        bestWeightKg = currentMax,
-                        deltaKg = currentMax - prevMax
-                    )
-                )
-            }
-        }
+        // Detect progressed exercises against that same template's previous performance.
+        // All-time records stay global and are computed separately in the Progrès tab.
+        val referenceSets = loadReferenceSets(
+            exerciseIds = data.sets.map { it.exerciseId },
+            templateId = session.templateId,
+            templateName = session.templateName,
+            evaluated = evaluated
+        )
 
         return WorkoutSummaryData(
             session = session,
             sets = data.sets,
             volumeChangePercent = volumePercent,
-            progressedExercises = progressed.sortedByDescending { it.deltaKg }
+            progressedExercises = computeProgressedExercises(data.sets, referenceSets)
         )
     }
 
