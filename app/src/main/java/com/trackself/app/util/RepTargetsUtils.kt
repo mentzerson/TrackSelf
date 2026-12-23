@@ -47,6 +47,15 @@ fun formatRepTargetSummary(targetRepRange: String): String {
     return trimmed.ifBlank { "8-12" }
 }
 
+private val FIRST_NUMBER_REGEX = Regex("""\d+""")
+
+/**
+ * Reps (or cardio minutes) assumed for a set validated without typing anything: the lower bound of
+ * a range ("8-12", "10 à 12"), the number itself ("12 reps"), or 0 without any number ("AMRAP").
+ */
+fun parseTargetReps(target: String): Int =
+    FIRST_NUMBER_REGEX.find(target)?.value?.toIntOrNull() ?: 0
+
 fun repHintForSet(targetRepRange: String, setIndex: Int, targetSets: Int): String {
     val trimmed = targetRepRange.trim()
     if (trimmed.contains(',')) {

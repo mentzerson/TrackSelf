@@ -124,14 +124,17 @@ interface WorkoutSessionDao {
     @Query("SELECT * FROM workout_set_logs WHERE exerciseId = :exerciseId ORDER BY loggedAt ASC")
     fun observeLogsForExercise(exerciseId: Long): Flow<List<WorkoutSetLogEntity>>
 
-    /** Every session in which each exercise was logged, newest first (see selectReferenceSession). */
+    /**
+     * Every session in which each exercise was really performed (at least one set with reps),
+     * newest first. Headers only: selectReferenceSessions caps how many are then loaded.
+     */
     @Query(
         """
         SELECT DISTINCT l.exerciseId, s.id AS sessionId, s.templateId, s.templateName,
             s.finishedAt, s.totalVolumeKg
         FROM workout_set_logs l
         INNER JOIN workout_sessions s ON s.id = l.sessionId
-        WHERE l.exerciseId IN (:exerciseIds)
+        WHERE l.exerciseId IN (:exerciseIds) AND l.isCompleted = 1 AND l.reps > 0
         ORDER BY s.finishedAt DESC, s.id DESC
         """
     )

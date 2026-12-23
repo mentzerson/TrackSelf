@@ -20,7 +20,8 @@ class WorkoutReferenceTest {
         templateId: Long?,
         name: String,
         vararg sets: Pair<Double, Int>,
-        exerciseId: Long = LATERAL_RAISE
+        exerciseId: Long = LATERAL_RAISE,
+        setNumbers: List<Int> = sets.indices.map { it + 1 }
     ): Workout {
         val finishedAt = day * DAY_MS
         return Workout(
@@ -38,7 +39,7 @@ class WorkoutReferenceTest {
                     exerciseId = exerciseId,
                     exerciseName = "Exercice $exerciseId",
                     muscleGroup = "Épaules",
-                    setNumber = index + 1,
+                    setNumber = setNumbers[index],
                     weightKg = weight,
                     reps = reps,
                     loggedAt = finishedAt
@@ -54,12 +55,24 @@ class WorkoutReferenceTest {
         evaluated: Workout? = null,
         exerciseId: Long = LATERAL_RAISE
     ): List<WorkoutSetLogEntity> {
-        val candidates = history.filter { w -> w.logs.any { it.exerciseId == exerciseId } }.map { it.ref }
-        val reference = selectReferenceSession(candidates, templateId, name, evaluated?.ref)
-            ?: return emptyList()
-        return pickReferenceSets(history.flatMap { it.logs }, mapOf(exerciseId to reference.sessionId))[exerciseId]
-            .orEmpty()
+        val candidates = history
+            .filter { w -> w.logs.any { it.exerciseId == exerciseId && it.reps > 0 } }
+            .map { it.ref }
+        val sessionIds = selectReferenceSessions(candidates, templateId, name, evaluated?.ref)
+            .map { it.sessionId }
+        return pickReferenceSets(
+            logs = history.flatMap { it.logs },
+            referenceSessionIds = mapOf(exerciseId to sessionIds),
+            performedSetNumbers = evaluated?.let { performedSetNumbers(it.logs) }
+        )[exerciseId].orEmpty()
     }
+
+    private fun progressed(history: List<Workout>, evaluated: Workout) = computeProgressedExercises(
+        evaluated.logs,
+        mapOf(LATERAL_RAISE to referenceSets(history + evaluated, UPPER, "Upper", evaluated))
+    )
+
+    private fun List<WorkoutSetLogEntity>.byNumber() = associate { it.setNumber to (it.weightKg to it.reps) }
 
     private fun List<WorkoutSetLogEntity>.asPairs() = map { it.weightKg to it.reps }
 
@@ -194,6 +207,111 @@ class WorkoutReferenceTest {
             workout(9L, 2L, UPPER, "Upper", 65.0 to 10, exerciseId = 3L).logs
         val progressed = computeProgressedExercises(after, before.groupBy { it.exerciseId })
         assertEquals(listOf("Exercice 3", "Exercice 2", "Exercice 1"), progressed.map { it.exerciseName })
+    }
+
+    // --- Set by set persistence (setNumber is 1-based) ---
+
+    @Test
+    fun partialSessionKeepsTheOlderPerformanceOfTheSetsNotDone() {
+        val partial = workout(4L, 4L, UPPER, "Upper", 14.0 to 12)
+        val sets = referenceSets(listOf(upperDay1, partial), UPPER, "Upper")
+        assertEquals(mapOf(1 to (14.0 to 12), 2 to (12.0 to 11), 3 to (12.0 to 10)), sets.byNumber())
+        assertEquals(listOf(1, 2, 3), sets.map { it.setNumber })
+    }
+
+    @Test
+    fun eachSetComesFromTheLastSessionInWhichItWasDone() {
+        val onlyThird = workout(4L, 4L, UPPER, "Upper", 13.0 to 9, setNumbers = listOf(3))
+        val onlyFirst = workout(5L, 5L, UPPER, "Upper", 15.0 to 8)
+        val sets = referenceSets(listOf(onlyFirst, upperDay1, onlyThird), UPPER, "Upper")
+        assertEquals(mapOf(1 to (15.0 to 8), 2 to (12.0 to 11), 3 to (13.0 to 9)), sets.byNumber())
+    }
+
+    @Test
+    fun skippedFirstSetDoesNotShiftTheNextOne() {
+        val onlySecond = workout(4L, 4L, UPPER, "Upper", 12.0 to 11, setNumbers = listOf(2))
+        assertEquals(
+            mapOf(2 to (12.0 to 11)),
+            referenceSets(listOf(onlySecond), UPPER, "Upper").byNumber()
+        )
+    }
+
+    @Test
+    fun setsWithoutRepsNeverReplaceAPerformance() {
+        val noReps = workout(4L, 4L, UPPER, "Upper", 12.0 to 0, 14.0 to 10)
+        assertEquals(
+            mapOf(1 to (12.0 to 12), 2 to (14.0 to 10), 3 to (12.0 to 10)),
+            referenceSets(listOf(upperDay1, noReps), UPPER, "Upper").byNumber()
+        )
+    }
+
+    @Test
+    fun mergingSetsNeverCrossesTheTemplateBoundary() {
+        val partialUpper = workout(4L, 4L, UPPER, "Upper", 14.0 to 10)
+        val free = workout(5L, 5L, null, "Séance libre", 30.0 to 5, 30.0 to 5, 30.0 to 5, 30.0 to 5)
+        val history = listOf(upperDay1, lowerDay2, partialUpper, free)
+        assertEquals(
+            mapOf(1 to (14.0 to 10), 2 to (12.0 to 11), 3 to (12.0 to 10)),
+            referenceSets(history, UPPER, "Upper").byNumber()
+        )
+        assertEquals(mapOf(1 to (10.0 to 15)), referenceSets(history, LOWER, "Lower").byNumber())
+    }
+
+    @Test
+    fun workoutWithoutTemplateMergesOnlySessionsSharingTheLatestOnesTemplate() {
+        val free1 = workout(4L, 4L, null, "Séance libre", 20.0 to 8, 20.0 to 7)
+        val free2 = workout(5L, 5L, null, "Séance libre", 22.0 to 8)
+        assertEquals(
+            mapOf(1 to (22.0 to 8), 2 to (20.0 to 7)),
+            referenceSets(listOf(upperDay1, free1, free2), null, "").byNumber()
+        )
+    }
+
+    @Test
+    fun searchStopsAtTheSessionWindow() {
+        val partials = (1..REFERENCE_SESSION_WINDOW).map { i ->
+            workout(100L + i, 10L + i, UPPER, "Upper", 12.0 to 12)
+        }
+        assertEquals(
+            setOf(1),
+            referenceSets(listOf(upperDay1) + partials, UPPER, "Upper").byNumber().keys
+        )
+        assertEquals(
+            setOf(1, 2, 3),
+            referenceSets(listOf(upperDay1) + partials.drop(1), UPPER, "Upper").byNumber().keys
+        )
+    }
+
+    @Test
+    fun sameExerciseTwiceInATemplateKeepsBothBlocks() {
+        val twice = workout(
+            4L, 4L, UPPER, "Upper", 12.0 to 12, 12.0 to 11, 8.0 to 15, 8.0 to 14,
+            setNumbers = listOf(1, 2, 1, 2)
+        )
+        assertEquals(4, referenceSets(listOf(twice), UPPER, "Upper").size)
+        val same = workout(
+            5L, 5L, UPPER, "Upper", 12.0 to 12, 12.0 to 11, 8.0 to 15, 8.0 to 14,
+            setNumbers = listOf(1, 2, 1, 2)
+        )
+        assertTrue(progressed(listOf(twice), same).isEmpty())
+    }
+
+    @Test
+    fun repeatingTheSamePerformanceAfterAPartialSessionIsNotProgress() {
+        val partial = workout(4L, 4L, UPPER, "Upper", 12.0 to 13)
+        val same = workout(5L, 5L, UPPER, "Upper", 12.0 to 13, 12.0 to 11, 12.0 to 10)
+        assertTrue(progressed(listOf(upperDay1, partial), same).isEmpty())
+
+        val better = workout(6L, 6L, UPPER, "Upper", 12.0 to 13, 12.0 to 12, 12.0 to 10)
+        assertEquals("+1 rep", progressed(listOf(upperDay1, partial), better).single().overload.label)
+    }
+
+    @Test
+    fun aSetDroppedLongAgoDoesNotHideProgress() {
+        val fourSets = workout(4L, 4L, UPPER, "Upper", 12.0 to 10, 12.0 to 10, 12.0 to 10, 12.0 to 10)
+        val threeSets = workout(5L, 5L, UPPER, "Upper", 12.0 to 10, 12.0 to 10, 12.0 to 9)
+        val better = workout(6L, 6L, UPPER, "Upper", 12.0 to 10, 12.0 to 10, 12.0 to 10)
+        assertEquals("+1 rep", progressed(listOf(fourSets, threeSets), better).single().overload.label)
     }
 
     private companion object {

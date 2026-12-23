@@ -34,6 +34,31 @@ class RepTargetsUtilsTest {
     }
 
     @Test
+    fun parseTargetRepsUsesTheLowerBoundAndNeverConcatenatesDigits() {
+        assertEquals(8, parseTargetReps("8-12"))
+        assertEquals(8, parseTargetReps("8–12"))
+        assertEquals(8, parseTargetReps("8 - 12"))
+        assertEquals(12, parseTargetReps("12-15"))
+        assertEquals(10, parseTargetReps("10 à 12"))
+        assertEquals(10, parseTargetReps("10"))
+        assertEquals(15, parseTargetReps(" 15 "))
+        assertEquals(10, parseTargetReps(" 10 reps "))
+    }
+
+    @Test
+    fun parseTargetRepsReturnsZeroWithoutUsableNumber() {
+        listOf("", "   ", "AMRAP", "Max", "99999999999").forEach {
+            assertEquals(it, 0, parseTargetReps(it))
+        }
+    }
+
+    @Test
+    fun parseTargetRepsReadsCardioMinutes() {
+        assertEquals(5, parseTargetReps("5 min"))
+        assertEquals(120, parseTargetReps("120 min"))
+    }
+
+    @Test
     fun repHintForSetReturnsPerSetValueOrLegacyRange() {
         assertEquals("8", repHintForSet("8,12", setIndex = 0, targetSets = 2))
         assertEquals("12", repHintForSet("8,12", setIndex = 1, targetSets = 2))

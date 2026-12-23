@@ -230,9 +230,10 @@ class TrackSelfRepository(
         sessionDao.observeLogsForExercise(exerciseId).distinctUntilChanged()
 
     /**
-     * Last performance of each exercise within the given template, used for the per-set reminder
-     * and progressive overload. Exercises never done in this template are absent from the map.
-     * A null (or non-positive) [templateId] means "no template" and looks at all sessions.
+     * Last performance of each set of each exercise within the given template, used for the per-set
+     * reminder and progressive overload. Read it by setNumber, never by position: a set that was
+     * never performed is missing. Exercises never done in this template are absent from the map.
+     * A null (or non-positive) [templateId] means "no template" and starts from the latest session.
      */
     suspend fun getReferenceSetsForExercises(
         exerciseIds: List<Long>,
@@ -245,23 +246,24 @@ class TrackSelfRepository(
         exerciseIds: List<Long>,
         templateId: Long?,
         templateName: String,
-        evaluated: SessionRefRow?
+        evaluated: SessionRefRow?,
+        performedSetNumbers: Map<Long, Set<Int>>? = null
     ): Map<Long, List<WorkoutSetLogEntity>> {
         val distinctIds = exerciseIds.distinct()
         if (distinctIds.isEmpty()) return emptyMap()
         val referenceSessionIds = sessionDao.getSessionRefsForExercises(distinctIds)
             .groupBy({ it.exerciseId }, { it.session })
-            .mapNotNull { (exerciseId, candidates) ->
-                selectReferenceSession(candidates, templateId, templateName, evaluated)
-                    ?.let { exerciseId to it.sessionId }
+            .mapValues { (_, candidates) ->
+                selectReferenceSessions(candidates, templateId, templateName, evaluated)
+                    .map { it.sessionId }
             }
-            .toMap()
+            .filterValues { it.isNotEmpty() }
         if (referenceSessionIds.isEmpty()) return emptyMap()
         val logs = sessionDao.getSetLogsForSessions(
-            sessionIds = referenceSessionIds.values.distinct(),
+            sessionIds = referenceSessionIds.values.flatten().distinct(),
             exerciseIds = referenceSessionIds.keys.toList()
         )
-        return pickReferenceSets(logs, referenceSessionIds)
+        return pickReferenceSets(logs, referenceSessionIds, performedSetNumbers)
     }
 
     suspend fun saveCompletedWorkout(
@@ -336,7 +338,8 @@ class TrackSelfRepository(
             exerciseIds = data.sets.map { it.exerciseId },
             templateId = session.templateId,
             templateName = session.templateName,
-            evaluated = evaluated
+            evaluated = evaluated,
+            performedSetNumbers = performedSetNumbers(data.sets)
         )
 
         return WorkoutSummaryData(

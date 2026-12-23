@@ -148,6 +148,7 @@ import com.trackself.app.ui.components.applyNumericKeypadStep
 import com.trackself.app.ui.components.pressScale
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
 import com.trackself.app.util.FormatUtils
+import com.trackself.app.util.parseTargetReps
 import com.trackself.app.util.repHintForSet
 import com.trackself.app.workout.OverloadFactor
 import com.trackself.app.workout.OverloadSet
@@ -232,9 +233,14 @@ private data class SetOverload(
     val result: ProgressiveOverloadResult
 )
 
-/** Reads the row exactly as it will be saved: an empty weight means bodyweight (0 kg). */
-private fun ActiveSetRow.toOverloadSet(): OverloadSet? {
-    val reps = repsText.toIntOrNull() ?: previousRepsHint.toIntOrNull() ?: return null
+/**
+ * Reads the row exactly as it is saved: an empty weight means bodyweight (0 kg), empty reps fall
+ * back to the previous performance, then to the target.
+ */
+internal fun ActiveSetRow.toOverloadSet(): OverloadSet {
+    val reps = repsText.toIntOrNull()
+        ?: previousRepsHint.toIntOrNull()
+        ?: parseTargetReps(targetRepsHint)
     val weight = weightText.ifBlank { previousWeightHint }.replace(",", ".").toDoubleOrNull() ?: 0.0
     return OverloadSet(weightKg = weight, reps = reps)
 }
@@ -245,7 +251,7 @@ private fun evaluateSetOverload(row: ActiveSetRow): SetOverload? {
         weightKg = row.baselineWeightKg ?: return null,
         reps = row.baselineReps ?: return null
     )
-    val current = row.toOverloadSet() ?: return null
+    val current = row.toOverloadSet()
     return ProgressiveOverloadEngine.evaluateSet(current, previous)
         .takeIf { it.isOverload }
         ?.let { SetOverload(previous, current, it) }
@@ -347,6 +353,24 @@ internal fun computeTemplateStructureChanges(
     )
 }
 
+/** One row per target. Each row reads the reference set with its own number, never by position. */
+internal fun buildStrengthRows(
+    targetRepsHints: List<String>,
+    referenceSets: List<WorkoutSetLogEntity>
+): List<ActiveSetRow> = targetRepsHints.mapIndexed { index, targetRepsHint ->
+    val setNumber = index + 1
+    val previous = referenceSets.firstOrNull { it.setNumber == setNumber }
+    val previousReps = previous?.reps?.takeIf { it > 0 }
+    ActiveSetRow(
+        setNumber = setNumber,
+        targetRepsHint = targetRepsHint,
+        previousWeightHint = previous?.let { FormatUtils.formatWeightInput(it.weightKg) }.orEmpty(),
+        previousRepsHint = previousReps?.toString().orEmpty(),
+        baselineWeightKg = previous?.weightKg,
+        baselineReps = previousReps
+    )
+}
+
 /**
  * Active workout logger matching Screenshot 101730:
  * - Upper header with session name, live elapsed violet timer pill, close button, and progress bar
@@ -374,23 +398,12 @@ private fun buildActiveBlocks(
             )
         )
     } else {
-        (1..item.link.targetSets).map { setNum ->
-            val prevSet = prevLogs.getOrNull(setNum - 1)
-            ActiveSetRow(
-                setNumber = setNum,
-                targetRepsHint = repHintForSet(
-                    item.link.targetRepRange,
-                    setIndex = setNum - 1,
-                    targetSets = item.link.targetSets
-                ),
-                previousWeightHint = prevSet?.let { FormatUtils.formatWeightInput(it.weightKg) } ?: "",
-                previousRepsHint = prevSet?.reps?.takeIf { it > 0 }?.toString() ?: "",
-                baselineWeightKg = prevSet?.weightKg,
-                baselineReps = prevSet?.reps?.takeIf { it > 0 },
-                weightText = "",
-                repsText = ""
-            )
-        }
+        buildStrengthRows(
+            targetRepsHints = (0 until item.link.targetSets).map { setIndex ->
+                repHintForSet(item.link.targetRepRange, setIndex, item.link.targetSets)
+            },
+            referenceSets = prevLogs
+        )
     }
 
     ActiveExerciseBlock(
@@ -663,8 +676,9 @@ fun ActiveWorkoutScreen(
             blocks.indices.forEach { index ->
                 val current = blocks[index]
                 val enriched = enrichedById[current.templateExerciseId] ?: return@forEach
-                val updatedSets = current.sets.mapIndexed { setIndex, row ->
-                    val prevRow = enriched.sets.getOrNull(setIndex) ?: return@mapIndexed row
+                val updatedSets = current.sets.map { row ->
+                    val prevRow = enriched.sets.firstOrNull { it.setNumber == row.setNumber }
+                        ?: return@map row
                     row.copy(
                         previousWeightHint = prevRow.previousWeightHint,
                         previousRepsHint = prevRow.previousRepsHint,
@@ -776,12 +790,7 @@ fun ActiveWorkoutScreen(
                 blocks.forEach { block ->
                     block.sets.forEach { row ->
                         if (row.isCompleted) {
-                            val w = row.weightText.ifBlank { row.previousWeightHint }
-                                .replace(",", ".").toDoubleOrNull() ?: 0.0
-                            val r = row.repsText.toIntOrNull()
-                                ?: row.previousRepsHint.toIntOrNull()
-                                ?: row.targetRepsHint.filter { it.isDigit() }.take(2).toIntOrNull()
-                                ?: 0
+                            val performed = row.toOverloadSet()
                             add(
                                 WorkoutSetLogEntity(
                                     sessionId = 0L,
@@ -789,8 +798,8 @@ fun ActiveWorkoutScreen(
                                     exerciseName = block.exerciseName,
                                     muscleGroup = block.muscleGroup,
                                     setNumber = row.setNumber,
-                                    weightKg = w,
-                                    reps = r,
+                                    weightKg = performed.weightKg,
+                                    reps = performed.reps,
                                     isCompleted = true,
                                     loggedAt = now
                                 )
@@ -1929,21 +1938,12 @@ fun ActiveWorkoutScreen(
                         )
                     } else {
                         val preservedCount = currentBlock.sets.size.coerceAtLeast(1)
-                        (0 until preservedCount).map { setIdx ->
-                            val prevSet = prevLogs.getOrNull(setIdx)
-                            val preservedHint = currentBlock.sets.getOrNull(setIdx)?.targetRepsHint ?: "8-12"
-                            ActiveSetRow(
-                                setNumber = setIdx + 1,
-                                targetRepsHint = preservedHint,
-                                previousWeightHint = prevSet?.let { FormatUtils.formatWeightInput(it.weightKg) } ?: "",
-                                previousRepsHint = prevSet?.reps?.takeIf { it > 0 }?.toString() ?: "",
-                                baselineWeightKg = prevSet?.weightKg,
-                                baselineReps = prevSet?.reps?.takeIf { it > 0 },
-                                weightText = "",
-                                repsText = "",
-                                isCompleted = false
-                            )
-                        }
+                        buildStrengthRows(
+                            targetRepsHints = List(preservedCount) { setIdx ->
+                                currentBlock.sets.getOrNull(setIdx)?.targetRepsHint ?: "8-12"
+                            },
+                            referenceSets = prevLogs
+                        )
                     }
                     val originalExerciseId = initialSnapshot
                         .firstOrNull { it.templateExerciseId == targetLinkId }
