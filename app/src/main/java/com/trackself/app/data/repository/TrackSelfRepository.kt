@@ -15,6 +15,7 @@ import com.trackself.app.data.db.WorkoutTemplateEntity
 import com.trackself.app.data.db.WorkoutTemplateWithExercises
 import com.trackself.app.data.health.HealthConnectManager
 import com.trackself.app.util.serializePerSetReps
+import com.trackself.app.workout.ProgressiveOverloadResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
@@ -26,7 +27,8 @@ import kotlin.math.roundToInt
 data class ExerciseProgressItem(
     val exerciseName: String,
     val bestWeightKg: Double,
-    val deltaKg: Double
+    val bestReps: Int,
+    val overload: ProgressiveOverloadResult
 )
 
 data class WorkoutSummaryData(

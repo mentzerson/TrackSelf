@@ -2,6 +2,7 @@ package com.trackself.app.data.repository
 
 import com.trackself.app.data.db.SessionRefRow
 import com.trackself.app.data.db.WorkoutSetLogEntity
+import com.trackself.app.workout.OverloadFactor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -149,15 +150,50 @@ class WorkoutReferenceTest {
 
         val progressed = computeProgressedExercises(upperDay4.logs, mapOf(LATERAL_RAISE to reference))
 
-        assertEquals(listOf(ExerciseProgressItem("Exercice $LATERAL_RAISE", 14.0, 2.0)), progressed)
+        val item = progressed.single()
+        assertEquals("Exercice $LATERAL_RAISE", item.exerciseName)
+        assertEquals(14.0, item.bestWeightKg, 0.0)
+        assertEquals(OverloadFactor.LOAD, item.overload.primaryFactor)
+        assertEquals("+2 kg", item.overload.label)
     }
 
     @Test
-    fun noProgressWithoutReferenceOrWithoutHeavierWeight() {
+    fun noProgressWithoutReferenceOrWithIdenticalSets() {
         assertTrue(computeProgressedExercises(lowerDay2.logs, emptyMap()).isEmpty())
         assertTrue(
-            computeProgressedExercises(upperDay3.logs, mapOf(LATERAL_RAISE to upperDay1.logs)).isEmpty()
+            computeProgressedExercises(upperDay1.logs, mapOf(LATERAL_RAISE to upperDay1.logs)).isEmpty()
         )
+    }
+
+    @Test
+    fun moreRepsAtTheSameWeightCountsAsProgress() {
+        val item = computeProgressedExercises(
+            upperDay3.logs,
+            mapOf(LATERAL_RAISE to upperDay1.logs)
+        ).single()
+        assertEquals(OverloadFactor.REPS, item.overload.primaryFactor)
+        assertEquals("+3 reps", item.overload.label)
+        assertEquals(12.0, item.bestWeightKg, 0.0)
+        assertEquals(13, item.bestReps)
+    }
+
+    @Test
+    fun cardioMinutesAreNeverReadAsRepetitions() {
+        val before = workout(8L, 1L, UPPER, "Upper", 0.0 to 15).logs.map { it.copy(muscleGroup = "Cardio") }
+        val after = workout(9L, 2L, UPPER, "Upper", 0.0 to 30).logs.map { it.copy(muscleGroup = "Cardio") }
+        assertTrue(computeProgressedExercises(after, mapOf(LATERAL_RAISE to before)).isEmpty())
+    }
+
+    @Test
+    fun heavierExercisesAreListedBeforeOtherFactors() {
+        val before = workout(8L, 1L, UPPER, "Upper", 60.0 to 10, exerciseId = 1L).logs +
+            workout(8L, 1L, UPPER, "Upper", 60.0 to 10, exerciseId = 2L).logs +
+            workout(8L, 1L, UPPER, "Upper", 60.0 to 10, exerciseId = 3L).logs
+        val after = workout(9L, 2L, UPPER, "Upper", 60.0 to 11, exerciseId = 1L).logs +
+            workout(9L, 2L, UPPER, "Upper", 62.5 to 10, exerciseId = 2L).logs +
+            workout(9L, 2L, UPPER, "Upper", 65.0 to 10, exerciseId = 3L).logs
+        val progressed = computeProgressedExercises(after, before.groupBy { it.exerciseId })
+        assertEquals(listOf("Exercice 3", "Exercice 2", "Exercice 1"), progressed.map { it.exerciseName })
     }
 
     private companion object {

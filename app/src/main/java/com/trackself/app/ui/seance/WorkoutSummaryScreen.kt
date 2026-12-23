@@ -51,6 +51,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.trackself.app.data.repository.ExerciseProgressItem
 import com.trackself.app.data.repository.TrackSelfRepository
 import com.trackself.app.data.repository.WorkoutSummaryData
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
@@ -375,16 +376,17 @@ fun WorkoutSummaryScreen(
                                         color = colors.textPrimary,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    Spacer(Modifier.width(10.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            text = "${FormatUtils.formatWeight(item.bestWeightKg)} kg",
+                                            text = item.bestPerformanceLabel(),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = colors.textPrimary
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = FormatUtils.formatDelta(item.deltaKg),
+                                            text = item.overload.label,
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = colors.secondary
@@ -441,7 +443,7 @@ fun WorkoutSummaryScreen(
                             if (data.progressedExercises.isNotEmpty()) {
                                 appendLine("\n🔥 En progrès :")
                                 data.progressedExercises.forEach {
-                                    appendLine("• ${it.exerciseName} : ${FormatUtils.formatWeight(it.bestWeightKg)} kg (${FormatUtils.formatDelta(it.deltaKg)} kg)")
+                                    appendLine("• ${it.exerciseName} : ${it.bestPerformanceLabel()} (${it.overload.label})")
                                 }
                             }
                         }
@@ -479,6 +481,14 @@ fun WorkoutSummaryScreen(
         }
     }
 }
+
+/** Top weight of the session, or best set in reps for a bodyweight exercise. */
+private fun ExerciseProgressItem.bestPerformanceLabel(): String =
+    if (bestWeightKg > 0.0) {
+        "${FormatUtils.formatWeight(bestWeightKg)} kg"
+    } else {
+        "$bestReps rep${if (bestReps > 1) "s" else ""}"
+    }
 
 @Composable
 private fun StaggeredReveal(

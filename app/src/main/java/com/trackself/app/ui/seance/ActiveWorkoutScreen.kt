@@ -149,6 +149,10 @@ import com.trackself.app.ui.components.pressScale
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
 import com.trackself.app.util.FormatUtils
 import com.trackself.app.util.repHintForSet
+import com.trackself.app.workout.OverloadFactor
+import com.trackself.app.workout.OverloadSet
+import com.trackself.app.workout.ProgressiveOverloadEngine
+import com.trackself.app.workout.ProgressiveOverloadResult
 import com.trackself.app.workout.RestTimerController
 import com.trackself.app.workout.RestTimerNotificationHelper
 import com.trackself.app.workout.WorkoutInactivityController
@@ -200,13 +204,6 @@ data class ActiveSetRow(
     val isCompleted: Boolean = false
 )
 
-private data class OverloadEvaluation(
-    val prevWeightKg: Double,
-    val prevReps: Int,
-    val currWeightKg: Double,
-    val currReps: Int
-)
-
 private data class OverloadPopupData(
     val id: Long = System.nanoTime(),
     val exerciseName: String,
@@ -229,73 +226,61 @@ private fun exerciseInitials(name: String): String {
     }
 }
 
-private fun evaluateProgressiveOverload(row: ActiveSetRow): OverloadEvaluation? {
-    if (!row.isCompleted) return null
-    val prevWeight = row.baselineWeightKg ?: return null
-    val prevReps = row.baselineReps?.takeIf { it > 0 } ?: return null
-    val currWeight = row.weightText.ifBlank { row.previousWeightHint }
-        .replace(",", ".").toDoubleOrNull() ?: return null
-    val currReps = row.repsText.toIntOrNull()
-        ?: row.previousRepsHint.toIntOrNull()
-        ?: return null
-    if (currReps <= 0) return null
+private data class SetOverload(
+    val previous: OverloadSet,
+    val current: OverloadSet,
+    val result: ProgressiveOverloadResult
+)
 
-    val moreRepsSameOrHeavier = currWeight >= prevWeight - 1e-4 && currReps > prevReps
-    val heavierWeightSameOrMoreReps = currWeight > prevWeight + 0.05 && currReps >= prevReps
-    if (!moreRepsSameOrHeavier && !heavierWeightSameOrMoreReps) return null
-
-    return OverloadEvaluation(
-        prevWeightKg = prevWeight,
-        prevReps = prevReps,
-        currWeightKg = currWeight,
-        currReps = currReps
-    )
+/** Reads the row exactly as it will be saved: an empty weight means bodyweight (0 kg). */
+private fun ActiveSetRow.toOverloadSet(): OverloadSet? {
+    val reps = repsText.toIntOrNull() ?: previousRepsHint.toIntOrNull() ?: return null
+    val weight = weightText.ifBlank { previousWeightHint }.replace(",", ".").toDoubleOrNull() ?: 0.0
+    return OverloadSet(weightKg = weight, reps = reps)
 }
+
+private fun evaluateSetOverload(row: ActiveSetRow): SetOverload? {
+    if (!row.isCompleted) return null
+    val previous = OverloadSet(
+        weightKg = row.baselineWeightKg ?: return null,
+        reps = row.baselineReps ?: return null
+    )
+    val current = row.toOverloadSet() ?: return null
+    return ProgressiveOverloadEngine.evaluateSet(current, previous)
+        .takeIf { it.isOverload }
+        ?.let { SetOverload(previous, current, it) }
+}
+
+internal fun evaluateProgressiveOverload(row: ActiveSetRow): ProgressiveOverloadResult? =
+    evaluateSetOverload(row)?.result
 
 private fun buildOverloadPopup(
     exerciseName: String,
     setNumber: Int,
-    eval: OverloadEvaluation
+    overload: SetOverload
 ): OverloadPopupData {
-    fun formatSet(weightKg: Double, reps: Int): String =
-        if (weightKg <= 0.0) "$reps reps" else "${FormatUtils.formatWeight(weightKg)} kg × $reps"
-
-    val weightDelta = eval.currWeightKg - eval.prevWeightKg
-    val repDelta = eval.currReps - eval.prevReps
-    val deltaParts = buildList {
-        if (weightDelta >= 0.05) add("+${FormatUtils.formatWeight(weightDelta)} kg")
-        if (repDelta > 0) add("+$repDelta rep${if (repDelta > 1) "s" else ""}")
-    }
-    val deltaLabel = deltaParts.joinToString(" · ")
-
+    val (previous, current, result) = overload
     val highlights = buildList {
-        if (eval.currWeightKg > 0.0) {
-            val prevVol = eval.prevWeightKg * eval.prevReps
-            val currVol = eval.currWeightKg * eval.currReps
-            if (currVol > prevVol + 0.05) {
-                add("Meilleur volume de série · ${FormatUtils.formatWeight(currVol)} kg")
+        result.factors.forEach { factor ->
+            when (factor) {
+                OverloadFactor.LOAD -> add("Charge en hausse · ${result.labelFor(factor)}")
+                OverloadFactor.REPS -> add("Plus de répétitions · ${result.labelFor(factor)}")
+                OverloadFactor.ESTIMATED_1RM -> {
+                    val oneRepMax = FormatUtils.estimateOneRepMax(current.weightKg, current.reps)
+                    add("Meilleur 1RM estimé · ${FormatUtils.formatWeight(oneRepMax)} kg")
+                }
+                // Exercise-level factors, never returned for a single set
+                OverloadFactor.VOLUME, OverloadFactor.SETS -> Unit
             }
-            val prev1Rm = eval.prevWeightKg * (1.0 + eval.prevReps / 30.0)
-            val curr1Rm = eval.currWeightKg * (1.0 + eval.currReps / 30.0)
-            if (curr1Rm > prev1Rm + 0.05) {
-                add("Meilleur 1RM estimé · ${FormatUtils.formatWeight(curr1Rm)} kg")
-            }
-            when {
-                weightDelta >= 0.05 && repDelta > 0 ->
-                    add("Charge & reps en hausse · $deltaLabel")
-                weightDelta >= 0.05 ->
-                    add("Meilleure charge · ${FormatUtils.formatWeight(eval.currWeightKg)} kg")
-                repDelta > 0 ->
-                    add("Plus de répétitions · ${eval.currReps} reps (+$repDelta)")
+        }
+        if (current.weightKg > 0.0) {
+            if (result.volumeDeltaKg > 0.05) {
+                val volume = FormatUtils.formatWeight(current.weightKg * current.reps)
+                add("Meilleur volume de série · $volume kg")
             }
         } else {
-            if (repDelta > 0) {
-                add("Plus de répétitions · ${eval.currReps} reps (+$repDelta)")
-            }
-            add("Série $setNumber · ${formatSet(eval.prevWeightKg, eval.prevReps)} → ${formatSet(eval.currWeightKg, eval.currReps)}")
+            add("Série $setNumber · ${previous.reps} → ${current.reps} reps")
         }
-    }.ifEmpty {
-        listOf("Surcharge progressive · $deltaLabel")
     }
 
     return OverloadPopupData(
@@ -626,11 +611,11 @@ fun ActiveWorkoutScreen(
             setRow.isCompleted &&
             evaluateProgressiveOverload(setRow) == null
         ) {
-            evaluateProgressiveOverload(updatedRow)?.let { eval ->
+            evaluateSetOverload(updatedRow)?.let { overload ->
                 activeOverloadPopup = buildOverloadPopup(
                     exerciseName = block.exerciseName,
                     setNumber = updatedRow.setNumber,
-                    eval = eval
+                    overload = overload
                 )
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             }
@@ -1534,11 +1519,11 @@ fun ActiveWorkoutScreen(
                                                             if (currentBlock.restSeconds > 0) {
                                                                 startRest(currentBlock.restSeconds, currentBlock.exerciseName, updatedRow.setNumber)
                                                             }
-                                                            evaluateProgressiveOverload(updatedRow)?.let { eval ->
+                                                            evaluateSetOverload(updatedRow)?.let { overload ->
                                                                 activeOverloadPopup = buildOverloadPopup(
                                                                     exerciseName = currentBlock.exerciseName,
                                                                     setNumber = updatedRow.setNumber,
-                                                                    eval = eval
+                                                                    overload = overload
                                                                 )
                                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                             }

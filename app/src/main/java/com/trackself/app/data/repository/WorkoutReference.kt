@@ -2,6 +2,8 @@ package com.trackself.app.data.repository
 
 import com.trackself.app.data.db.SessionRefRow
 import com.trackself.app.data.db.WorkoutSetLogEntity
+import com.trackself.app.workout.OverloadSet
+import com.trackself.app.workout.ProgressiveOverloadEngine
 
 /**
  * Single source of truth for "which past session is the progressive overload reference?".
@@ -42,20 +44,35 @@ internal fun pickReferenceSets(
     .sortedWith(compareBy({ it.setNumber }, { it.id }))
     .groupBy { it.exerciseId }
 
-/** Exercises whose top weight beats the top weight of their reference session. */
+/**
+ * Exercises that beat their reference session on at least one overload factor, strongest factor
+ * first. Cardio is skipped: its minutes are stored in `reps`.
+ */
 internal fun computeProgressedExercises(
     sets: List<WorkoutSetLogEntity>,
     referenceSetsByExercise: Map<Long, List<WorkoutSetLogEntity>>
 ): List<ExerciseProgressItem> = sets
+    .filter { it.isCompleted && it.reps > 0 && it.muscleGroup != "Cardio" }
     .groupBy { it.exerciseId }
     .mapNotNull { (exerciseId, exerciseSets) ->
-        val currentMax = exerciseSets.maxOf { it.weightKg }
-        val previousMax = referenceSetsByExercise[exerciseId]?.maxOfOrNull { it.weightKg }
-        if (previousMax == null || currentMax <= previousMax) return@mapNotNull null
+        val overload = ProgressiveOverloadEngine.evaluateExercise(
+            current = exerciseSets.toOverloadSets(),
+            reference = referenceSetsByExercise[exerciseId].orEmpty()
+                .filter { it.isCompleted }
+                .toOverloadSets()
+        )
+        if (!overload.isOverload) return@mapNotNull null
         ExerciseProgressItem(
             exerciseName = exerciseSets.first().exerciseName,
-            bestWeightKg = currentMax,
-            deltaKg = currentMax - previousMax
+            bestWeightKg = exerciseSets.maxOf { it.weightKg },
+            bestReps = exerciseSets.maxOf { it.reps },
+            overload = overload
         )
     }
-    .sortedByDescending { it.deltaKg }
+    .sortedWith(
+        compareBy<ExerciseProgressItem> { it.overload.primaryFactor }
+            .thenByDescending { it.overload.loadDeltaKg }
+    )
+
+private fun List<WorkoutSetLogEntity>.toOverloadSets(): List<OverloadSet> =
+    map { OverloadSet(weightKg = it.weightKg, reps = it.reps) }
