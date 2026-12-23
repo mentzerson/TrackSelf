@@ -13,7 +13,8 @@ internal const val REFERENCE_SESSION_WINDOW = 20
  * Returns them newest first, limited to [REFERENCE_SESSION_WINDOW].
  *
  * - [templateId] set: only sessions of that same template qualify. Rows without a templateId
- *   (old data / JSON imports) qualify only when they carry exactly the same [templateName].
+ *   (old data / JSON imports) qualify only when they carry exactly the same [templateName], and
+ *   ephemeral workouts never do.
  *   No match means no reference: never fall back to another template.
  * - [templateId] null: the workout has no template, so the latest session of any kind qualifies,
  *   followed only by the sessions sharing its template (sets of two templates are never mixed).
@@ -52,6 +53,7 @@ private val sessionChronology = compareBy<SessionRefRow>({ it.finishedAt }, { it
 private fun SessionRefRow.matchesTemplate(templateId: Long?, templateName: String): Boolean = when {
     templateId == null -> true
     this.templateId != null -> this.templateId == templateId
+    isEphemeralSession(this.templateId, this.templateName) -> false
     else -> templateName.isNotBlank() && this.templateName == templateName
 }
 

@@ -47,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.trackself.app.data.db.WorkoutTemplateWithExercises
+import com.trackself.app.data.repository.EPHEMERAL_TEMPLATE_ID
+import com.trackself.app.data.repository.EPHEMERAL_WORKOUT_NAME
 import com.trackself.app.ui.components.ScreenTitleHeader
 import com.trackself.app.ui.components.SectionLabel
 import com.trackself.app.ui.components.TrackSelfCard
@@ -100,7 +102,7 @@ fun SeanceScreen(
                 title = "SÉANCE",
                 subtitle = "${activeTemplates.size} séance${if (activeTemplates.size > 1) "s" else ""}",
                 helpTitle = "Tes séances de musculation",
-                helpMessage = "Appuie sur une séance pour voir ses exercices, lance-la avec le bouton Lecture (▶), modifie-la avec le crayon (✎) ou crée une nouvelle séance personnalisée. Le volume semaine totalise automatiquement tes séries prévues par groupe musculaire."
+                helpMessage = "Appuie sur une séance pour voir ses exercices, lance-la avec le bouton Lecture (▶), modifie-la avec le crayon (✎) ou crée une nouvelle séance personnalisée. Avec « Séance libre », tu t'entraînes sans modèle en ajoutant tes exercices au fur et à mesure. Le volume semaine totalise automatiquement tes séries prévues par groupe musculaire."
             )
         }
 
@@ -338,6 +340,51 @@ fun SeanceScreen(
                             text = "Nouvelle séance",
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.accent
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            val startCenterHolder = remember { OffsetHolder() }
+            TrackSelfCard(
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                onClick = { onStartTemplate(EPHEMERAL_TEMPLATE_ID, startCenterHolder.value) }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = EPHEMERAL_WORKOUT_NAME,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Sans modèle, exercices au fur et à mesure",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .onGloballyPositioned { coords ->
+                                startCenterHolder.value = coords.boundsInRoot().center
+                            }
+                            .clip(CircleShape)
+                            .background(colors.accentSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Démarrer une séance libre",
+                            tint = colors.accent,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }

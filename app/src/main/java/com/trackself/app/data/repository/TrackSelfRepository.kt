@@ -104,6 +104,8 @@ class TrackSelfRepository(
         )
     }
 
+    suspend fun getExercise(id: Long): ExerciseEntity? = exerciseDao.getById(id)
+
     suspend fun updateExercise(exercise: ExerciseEntity) = exerciseDao.update(exercise)
 
     suspend fun deleteExercise(exercise: ExerciseEntity) = exerciseDao.delete(exercise)
@@ -163,6 +165,20 @@ class TrackSelfRepository(
         }
         templateId
     }
+
+    /** Turns a finished workout into a new template. The session itself is left untouched. */
+    suspend fun saveSessionAsTemplate(sessionId: Long, name: String): SaveAsTemplateResult =
+        db.withTransaction {
+            checkNewTemplateName(name, templateDao.getAllTemplates().map { it.name })
+                ?.let { return@withTransaction it }
+            val drafts = buildTemplateDraftsFromSession(
+                sets = sessionDao.getSessionWithSets(sessionId)?.sets.orEmpty(),
+                exercisesById = exerciseDao.getAll().associateBy { it.id }
+            )
+            if (drafts.isEmpty()) return@withTransaction SaveAsTemplateResult.NO_EXERCISE
+            saveTemplate(existingId = null, name = name, exercises = drafts)
+            SaveAsTemplateResult.SAVED
+        }
 
     suspend fun setTemplateArchived(templateId: Long, archived: Boolean) {
         templateDao.setTemplateArchived(templateId, archived)

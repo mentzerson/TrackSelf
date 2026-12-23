@@ -112,6 +112,13 @@ class WorkoutReferenceTest {
     }
 
     @Test
+    fun ephemeralSessionNeverMatchesATemplateCalledTheSameWay() {
+        val free = workout(4L, 2L, null, EPHEMERAL_WORKOUT_NAME, 20.0 to 5)
+        assertTrue(referenceSets(listOf(free), UPPER, EPHEMERAL_WORKOUT_NAME).isEmpty())
+        assertEquals(free.logs, referenceSets(listOf(free), null, EPHEMERAL_WORKOUT_NAME))
+    }
+
+    @Test
     fun sessionWithoutTemplateFallsBackToLatestGlobalSession() {
         assertEquals(lowerDay2.logs, referenceSets(listOf(upperDay1, lowerDay2), null, "Séance libre"))
         assertEquals(lowerDay2.logs, referenceSets(listOf(upperDay1, lowerDay2), null, ""))

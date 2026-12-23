@@ -54,20 +54,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,8 +76,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -125,7 +119,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -133,13 +126,12 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.trackself.app.data.db.ExerciseEntity
-import com.trackself.app.data.db.ExerciseSeedData
 import com.trackself.app.data.db.TemplateExerciseWithDetail
 import com.trackself.app.data.db.WorkoutSetLogEntity
 import com.trackself.app.data.db.WorkoutTemplateWithExercises
+import com.trackself.app.data.repository.EPHEMERAL_WORKOUT_NAME
 import com.trackself.app.data.repository.TemplateExerciseDraft
 import com.trackself.app.data.repository.TrackSelfRepository
-import com.trackself.app.ui.components.PillFilterChip
 import com.trackself.app.ui.components.TrackSelfCard
 import com.trackself.app.ui.components.TrackSelfNumericKeypadOverlay
 import com.trackself.app.ui.components.applyNumericKeypadBackspace
@@ -318,10 +310,11 @@ internal data class InitialTemplateItemSnapshot(
 internal data class TemplateStructureChanges(
     val removedCount: Int,
     val replacedCount: Int,
-    val orderChanged: Boolean
+    val orderChanged: Boolean,
+    val addedCount: Int = 0
 ) {
     val hasChanged: Boolean
-        get() = removedCount > 0 || replacedCount > 0 || orderChanged
+        get() = removedCount > 0 || replacedCount > 0 || addedCount > 0 || orderChanged
 }
 
 internal fun computeTemplateStructureChanges(
@@ -329,7 +322,7 @@ internal fun computeTemplateStructureChanges(
     initialSnapshot: List<InitialTemplateItemSnapshot>,
     currentBlocks: List<ActiveExerciseBlock>
 ): TemplateStructureChanges {
-    if (templateId <= 0L || initialSnapshot.isEmpty()) {
+    if (templateId <= 0L) {
         return TemplateStructureChanges(removedCount = 0, replacedCount = 0, orderChanged = false)
     }
     val initialByLinkId = initialSnapshot.associateBy { it.templateExerciseId }
@@ -349,7 +342,8 @@ internal fun computeTemplateStructureChanges(
     return TemplateStructureChanges(
         removedCount = removedCount,
         replacedCount = replacedCount,
-        orderChanged = orderChanged
+        orderChanged = orderChanged,
+        addedCount = currentBlocks.count { it.templateExerciseId !in initialByLinkId }
     )
 }
 
@@ -387,16 +381,7 @@ private fun buildActiveBlocks(
     val prevLogs = prevLogsByExercise[item.exercise.id].orEmpty()
 
     val rows = if (item.exercise.isCardio) {
-        val prevMins = prevLogs.firstOrNull()?.reps?.takeIf { it > 0 }?.toString() ?: ""
-        listOf(
-            ActiveSetRow(
-                setNumber = 1,
-                targetRepsHint = item.link.targetRepRange.ifBlank { "15 min" },
-                previousRepsHint = prevMins,
-                weightText = "0",
-                repsText = ""
-            )
-        )
+        buildCardioRows(item.link.targetRepRange, prevLogs)
     } else {
         buildStrengthRows(
             targetRepsHints = (0 until item.link.targetSets).map { setIndex ->
@@ -439,6 +424,10 @@ internal class ActiveWorkoutViewModel : ViewModel() {
     var hasExitedWorkout by mutableStateOf(false)
     var hasStartedWatchdog: Boolean = false
     var hasLoadedFromRepo: Boolean = false
+    private var addedBlockCount = 0L
+
+    /** Never reused, even after a removal, and never mistaken for a template link (positive). */
+    fun nextAddedBlockId(): Long = -(++addedBlockCount)
 
     fun initializeIfNeeded(
         templateId: Long,
@@ -448,7 +437,12 @@ internal class ActiveWorkoutViewModel : ViewModel() {
         if (initializedTemplateId == templateId) return
         initializedTemplateId = templateId
         startedAt = System.currentTimeMillis()
-        templateName = initialTemplate?.template?.name ?: "SÉANCE"
+        val isEphemeral = templateId <= 0L
+        templateName = if (isEphemeral) {
+            EPHEMERAL_WORKOUT_NAME
+        } else {
+            initialTemplate?.template?.name ?: "SÉANCE"
+        }
         blocks.clear()
         val sortedItems = initialTemplate?.items?.sortedBy { it.link.sortOrder }.orEmpty()
         if (sortedItems.isNotEmpty()) {
@@ -459,7 +453,7 @@ internal class ActiveWorkoutViewModel : ViewModel() {
         isSaving = false
         hasExitedWorkout = false
         hasStartedWatchdog = false
-        hasLoadedFromRepo = initialTemplate != null && initialPrevLogs != null
+        hasLoadedFromRepo = isEphemeral || (initialTemplate != null && initialPrevLogs != null)
     }
 }
 
@@ -574,6 +568,7 @@ fun ActiveWorkoutScreen(
     var setMenuTarget by remember { mutableStateOf<Pair<Long, Int>?>(null) }
     var restPickerTargetId by remember { mutableStateOf<Long?>(null) }
     var replaceTargetId by remember { mutableStateOf<Long?>(null) }
+    var showAddPicker by remember { mutableStateOf(false) }
     var activeKeypadTarget by remember { mutableStateOf<ActiveKeypadTarget?>(null) }
 
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -701,8 +696,8 @@ fun ActiveWorkoutScreen(
     )
     val removedCount = structureChanges.removedCount
     val replacedCount = structureChanges.replacedCount
+    val addedCount = structureChanges.addedCount
     val orderChanged = structureChanges.orderChanged
-    val hasTemplateStructureChanged = structureChanges.hasChanged
 
     fun removeBlock(templateExerciseId: Long) {
         if (activeKeypadTarget?.templateExerciseId == templateExerciseId) {
@@ -750,6 +745,41 @@ fun ActiveWorkoutScreen(
         dirtyNotes.clear()
         pending.forEach { (exerciseId, text) ->
             repository.saveExerciseNote(exerciseId, text)
+        }
+    }
+
+    fun openAddPicker() {
+        activeKeypadTarget = null
+        setMenuTarget = null
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        showAddPicker = true
+    }
+
+    fun addExerciseToWorkout(exercise: ExerciseEntity) {
+        if (!showAddPicker) return
+        showAddPicker = false
+        scope.launch {
+            val prevLogs = withContext(Dispatchers.IO) {
+                repository.getReferenceSetsForExercises(
+                    exerciseIds = listOf(exercise.id),
+                    templateId = templateId,
+                    templateName = templateName
+                )[exercise.id].orEmpty()
+            }
+            if (isSaving || hasExitedWorkout) return@launch
+            blocks.add(
+                buildAddedBlock(
+                    blockId = vm.nextAddedBlockId(),
+                    exercise = exercise,
+                    referenceSets = prevLogs,
+                    note = blocks.firstOrNull { it.exerciseId == exercise.id }?.note
+                        ?: dirtyNotes[exercise.id]
+                        ?: exercise.lastNote
+                )
+            )
+            WorkoutInactivityController.recordActivity(context)
+            lazyListState.animateScrollToItem(blocks.lastIndex)
         }
     }
 
@@ -853,6 +883,7 @@ fun ActiveWorkoutScreen(
         showEmptyFinishDialog = false
         showUpdateTemplateDialog = false
         replaceTargetId = null
+        showAddPicker = false
         RestTimerController.stop(context)
         val currentCompletedSets = blocks.sumOf { b -> b.sets.count { it.isCompleted } }
         if (autoStopped && !RestTimerController.isAppInForeground) {
@@ -944,14 +975,10 @@ fun ActiveWorkoutScreen(
                     ) {
                         Button(
                             onClick = {
-                                if (completedSets == 0) {
-                                    showEmptyFinishDialog = true
-                                    return@Button
-                                }
-                                if (hasTemplateStructureChanged) {
-                                    showUpdateTemplateDialog = true
-                                } else {
-                                    finishWorkout(updateTemplate = false)
+                                when (resolveFinishAction(templateId, completedSets, structureChanges)) {
+                                    WorkoutFinishAction.CONFIRM_EMPTY -> showEmptyFinishDialog = true
+                                    WorkoutFinishAction.PROMPT_TEMPLATE_UPDATE -> showUpdateTemplateDialog = true
+                                    WorkoutFinishAction.SAVE -> finishWorkout(updateTemplate = false)
                                 }
                             },
                             modifier = Modifier
@@ -1052,11 +1079,35 @@ fun ActiveWorkoutScreen(
                                     textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = "Tu as retiré tous les exercices de la séance en cours.",
+                                    text = if (initialSnapshot.isEmpty()) {
+                                        "Ajoute tes exercices au fur et à mesure."
+                                    } else {
+                                        "Tu as retiré tous les exercices de la séance en cours."
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.textSecondary,
                                     textAlign = TextAlign.Center
                                 )
+                                Spacer(Modifier.height(8.dp))
+                                Button(
+                                    onClick = { openAddPicker() },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.accent,
+                                        contentColor = colors.onAccent
+                                    )
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Ajouter un exercice / cardio",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
@@ -1188,7 +1239,13 @@ fun ActiveWorkoutScreen(
                                     )
                                 }
 
-                                if (!block.isCardio && block.sets.isEmpty()) {
+                                // A cardio has no set to delete: one added by mistake is removed directly
+                                val canRemove = if (block.isCardio) {
+                                    block.isAddedMidWorkout && !allDone
+                                } else {
+                                    block.sets.isEmpty()
+                                }
+                                if (canRemove) {
                                     Box(
                                         modifier = Modifier
                                             .size(44.dp)
@@ -1603,6 +1660,31 @@ fun ActiveWorkoutScreen(
                             }
                     }
                 }
+                if (blocks.isNotEmpty() && vm.hasLoadedFromRepo) {
+                    item(key = "add_exercise") {
+                        TrackSelfCard(
+                            modifier = Modifier.animateItem(),
+                            onClick = { openAddPicker() },
+                            cornerRadius = 16.dp,
+                            borderColor = colors.accent.copy(alpha = 0.5f),
+                            contentPadding = PaddingValues(15.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.accent)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Ajouter un exercice / cardio",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.accent
+                                )
+                            }
+                        }
+                    }
+                }
             }
             }
 
@@ -1816,8 +1898,9 @@ fun ActiveWorkoutScreen(
     }
 
     if (showUpdateTemplateDialog) {
-        val changeSummary = remember(removedCount, replacedCount, orderChanged) {
+        val changeSummary = remember(removedCount, replacedCount, addedCount, orderChanged) {
             buildList {
+                if (addedCount > 0) add("$addedCount exercice${if (addedCount > 1) "s" else ""} ajouté${if (addedCount > 1) "s" else ""}")
                 if (replacedCount > 0) add("$replacedCount exercice${if (replacedCount > 1) "s" else ""} remplacé${if (replacedCount > 1) "s" else ""}")
                 if (removedCount > 0) add("$removedCount exercice${if (removedCount > 1) "s" else ""} retiré${if (removedCount > 1) "s" else ""}")
                 if (orderChanged) add("ordre modifié")
@@ -1902,14 +1985,15 @@ fun ActiveWorkoutScreen(
     }
     if (replaceIdx != null) {
         val targetBlock = blocks[replaceIdx]
-        ReplaceExerciseSheet(
-            currentBlock = targetBlock,
+        ExercisePickerSheet(
+            replacedBlock = targetBlock,
             allExercises = allExercises,
+            repository = repository,
             onDismiss = { replaceTargetId = null },
             onSelectExercise = { newEx ->
                 replaceTargetId = null
                 activeKeypadTarget = null
-                if (newEx.id == targetBlock.exerciseId) return@ReplaceExerciseSheet
+                if (newEx.id == targetBlock.exerciseId) return@ExercisePickerSheet
                 val expectedExerciseId = targetBlock.exerciseId
                 val targetLinkId = targetBlock.templateExerciseId
                 scope.launch {
@@ -1924,37 +2008,13 @@ fun ActiveWorkoutScreen(
                     if (liveIdx !in blocks.indices) return@launch
                     val currentBlock = blocks[liveIdx]
                     if (currentBlock.exerciseId != expectedExerciseId) return@launch
-                    val newRows = if (newEx.isCardio) {
-                        val prevMins = prevLogs.firstOrNull()?.reps?.takeIf { it > 0 }?.toString() ?: ""
-                        listOf(
-                            ActiveSetRow(
-                                setNumber = 1,
-                                targetRepsHint = currentBlock.targetCardioLabel.ifBlank { "15 min" },
-                                previousRepsHint = prevMins,
-                                weightText = "0",
-                                repsText = "",
-                                isCompleted = false
-                            )
-                        )
-                    } else {
-                        val preservedCount = currentBlock.sets.size.coerceAtLeast(1)
-                        buildStrengthRows(
-                            targetRepsHints = List(preservedCount) { setIdx ->
-                                currentBlock.sets.getOrNull(setIdx)?.targetRepsHint ?: "8-12"
-                            },
-                            referenceSets = prevLogs
-                        )
-                    }
                     val originalExerciseId = initialSnapshot
                         .firstOrNull { it.templateExerciseId == targetLinkId }
                         ?.exerciseId
-                    blocks[liveIdx] = currentBlock.copy(
-                        exerciseId = newEx.id,
-                        exerciseName = newEx.name,
-                        muscleGroup = newEx.muscleGroup,
-                        isCardio = newEx.isCardio,
+                    blocks[liveIdx] = currentBlock.replacedBy(
+                        exercise = newEx,
+                        referenceSets = prevLogs,
                         note = dirtyNotes[newEx.id] ?: newEx.lastNote,
-                        sets = newRows,
                         isReplaced = originalExerciseId != null && originalExerciseId != newEx.id
                     )
                     WorkoutInactivityController.recordActivity(context)
@@ -1962,161 +2022,15 @@ fun ActiveWorkoutScreen(
             }
         )
     }
-}
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ReplaceExerciseSheet(
-    currentBlock: ActiveExerciseBlock,
-    allExercises: List<ExerciseEntity>,
-    onDismiss: () -> Unit,
-    onSelectExercise: (ExerciseEntity) -> Unit
-) {
-    val colors = TrackSelfThemeTokens.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var search by remember { mutableStateOf("") }
-    val strengthMuscles = remember {
-        listOf("Tous") + ExerciseSeedData.muscleGroups.filter { it != "Cardio" }
-    }
-    var selectedMuscle by remember(currentBlock.templateExerciseId) {
-        mutableStateOf(
-            if (!currentBlock.isCardio && currentBlock.muscleGroup in strengthMuscles) {
-                currentBlock.muscleGroup
-            } else {
-                "Tous"
-            }
+    if (showAddPicker) {
+        ExercisePickerSheet(
+            replacedBlock = null,
+            allExercises = allExercises,
+            repository = repository,
+            onDismiss = { showAddPicker = false },
+            onSelectExercise = { exercise -> addExerciseToWorkout(exercise) }
         )
-    }
-
-    val filtered = remember(allExercises, search, selectedMuscle, currentBlock.isCardio) {
-        if (currentBlock.isCardio) {
-            allExercises
-                .filter { ex ->
-                    (ex.isCardio || ex.muscleGroup == "Cardio") &&
-                        (search.isBlank() || ex.name.contains(search, ignoreCase = true))
-                }
-                .distinctBy { it.name.trim().lowercase() to it.muscleGroup.trim().lowercase() }
-        } else {
-            allExercises
-                .filter { ex ->
-                    !ex.isCardio &&
-                        (selectedMuscle == "Tous" || ex.muscleGroup == selectedMuscle) &&
-                        (search.isBlank() || ex.name.contains(search, ignoreCase = true))
-                }
-                .distinctBy { it.name.trim().lowercase() to it.muscleGroup.trim().lowercase() }
-        }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = colors.background
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 8.dp)
-        ) {
-            Text(
-                text = "CHANGER D'EXERCICE",
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.textPrimary
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Remplacer « ${currentBlock.exerciseName} » pour cette séance",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = search,
-                onValueChange = { search = it },
-                placeholder = { Text("Rechercher un exercice...") },
-                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = colors.textMuted) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = colors.accent,
-                    unfocusedBorderColor = colors.border,
-                    focusedContainerColor = colors.card,
-                    unfocusedContainerColor = colors.card,
-                    focusedTextColor = colors.textPrimary,
-                    unfocusedTextColor = colors.textPrimary
-                )
-            )
-            if (!currentBlock.isCardio) {
-                Spacer(Modifier.height(10.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(strengthMuscles) { muscle ->
-                        PillFilterChip(
-                            label = muscle,
-                            selected = selectedMuscle == muscle,
-                            onClick = { selectedMuscle = muscle }
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            LazyColumn(
-                modifier = Modifier.height(420.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(filtered, key = { it.id }) { ex ->
-                    val isCurrent = ex.id == currentBlock.exerciseId
-                    TrackSelfCard(
-                        onClick = { onSelectExercise(ex) },
-                        borderColor = if (isCurrent) colors.accent.copy(alpha = 0.6f) else colors.border,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = ex.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colors.textPrimary
-                                )
-                                Text(
-                                    text = ex.muscleGroup,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary
-                                )
-                            }
-                            if (isCurrent) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(colors.accentSoft)
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = "Actuel",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.accent
-                                    )
-                                }
-                            } else {
-                                Icon(
-                                    imageVector = TrackSelfIcons.SwapHoriz,
-                                    contentDescription = "Choisir ${ex.name}",
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-        }
     }
 }
 

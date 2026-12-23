@@ -429,7 +429,7 @@ fun ExerciseLibraryScreen(
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun ExerciseDialog(
+internal fun ExerciseDialog(
     title: String,
     initialName: String,
     initialIsCardio: Boolean,
@@ -447,7 +447,8 @@ private fun ExerciseDialog(
         cardioZone: String?,
         cardioDurationMinutes: Int?
     ) -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    isCategoryLocked: Boolean = false
 ) {
     val colors = TrackSelfThemeTokens.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -513,6 +514,7 @@ private fun ExerciseDialog(
                     )
                 )
 
+                if (!isCategoryLocked) {
                 Text(
                     text = "Catégorie",
                     style = MaterialTheme.typography.labelMedium,
@@ -622,6 +624,7 @@ private fun ExerciseDialog(
                             maxLines = 1
                         )
                     }
+                }
                 }
 
                 AnimatedContent(

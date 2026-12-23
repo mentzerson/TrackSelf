@@ -60,6 +60,17 @@ class BackupManagerTest {
         )
     }
 
+    @Test
+    fun validateBackupIntegrityAcceptsASessionWithoutTemplate() {
+        validateBackupIntegrity(
+            exercises = listOf(exercise),
+            templates = emptyList(),
+            templateExercises = emptyList(),
+            sessions = listOf(session.copy(templateId = null, templateName = "Séance libre")),
+            setLogs = emptyList()
+        )
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun validateBackupIntegrityRejectsOrphanTemplateExerciseTemplateId() {
         validateBackupIntegrity(

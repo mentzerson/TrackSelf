@@ -24,7 +24,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,12 +35,17 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,11 +60,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.trackself.app.data.repository.ExerciseProgressItem
+import com.trackself.app.data.repository.SaveAsTemplateResult
 import com.trackself.app.data.repository.TrackSelfRepository
 import com.trackself.app.data.repository.WorkoutSummaryData
+import com.trackself.app.data.repository.defaultTemplateNameFor
+import com.trackself.app.data.repository.isEphemeralSession
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
 import com.trackself.app.util.FormatUtils
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -430,6 +442,14 @@ fun WorkoutSummaryScreen(
 
         // Action buttons
         StaggeredReveal(key = session.id, delayMillis = 240, isExiting = isExiting, exitDelayMillis = 0) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (isEphemeralSession(session.templateId, session.templateName) && data.sets.isNotEmpty()) {
+                SaveAsTemplateButton(
+                    sessionId = session.id,
+                    finishedAt = session.finishedAt,
+                    repository = repository
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -478,7 +498,114 @@ fun WorkoutSummaryScreen(
                     Text("Terminer", color = colors.onAccent, fontWeight = FontWeight.ExtraBold)
                 }
             }
+            }
         }
+    }
+}
+
+/** Keeps an ephemeral workout as a template. Works once, then only confirms that it is saved. */
+@Composable
+private fun SaveAsTemplateButton(
+    sessionId: Long,
+    finishedAt: Long,
+    repository: TrackSelfRepository
+) {
+    val colors = TrackSelfThemeTokens.colors
+    val scope = rememberCoroutineScope()
+    var isSaved by rememberSaveable(sessionId) { mutableStateOf(false) }
+    var showDialog by remember(sessionId) { mutableStateOf(false) }
+    var isSaving by remember(sessionId) { mutableStateOf(false) }
+    var error by remember(sessionId) { mutableStateOf<String?>(null) }
+    var name by rememberSaveable(sessionId) { mutableStateOf(defaultTemplateNameFor(finishedAt)) }
+
+    TextButton(
+        onClick = {
+            error = null
+            showDialog = true
+        },
+        enabled = !isSaved,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = colors.accent,
+            disabledContentColor = colors.secondary
+        )
+    ) {
+        Icon(
+            imageVector = if (isSaved) Icons.Rounded.Check else Icons.Rounded.Add,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = if (isSaved) "Modèle enregistré" else "Enregistrer comme modèle",
+            fontWeight = FontWeight.Bold
+        )
+    }
+
+    if (showDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isSaving) showDialog = false },
+            containerColor = colors.card,
+            title = { Text("Enregistrer comme modèle", color = colors.textPrimary) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        error = null
+                    },
+                    label = { Text("Nom du modèle") },
+                    singleLine = true,
+                    isError = error != null,
+                    supportingText = error?.let { message -> { Text(message) } },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.border,
+                        errorBorderColor = colors.danger,
+                        errorLabelColor = colors.danger,
+                        errorSupportingTextColor = colors.danger,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        errorTextColor = colors.textPrimary
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isSaving && name.isNotBlank(),
+                    onClick = {
+                        if (isSaving) return@TextButton
+                        isSaving = true
+                        scope.launch {
+                            try {
+                                when (repository.saveSessionAsTemplate(sessionId, name)) {
+                                    SaveAsTemplateResult.SAVED -> {
+                                        isSaved = true
+                                        showDialog = false
+                                    }
+                                    SaveAsTemplateResult.BLANK_NAME -> error = "Donne un nom à ton modèle."
+                                    SaveAsTemplateResult.DUPLICATE_NAME -> error = "Tu as déjà un modèle avec ce nom."
+                                    SaveAsTemplateResult.NO_EXERCISE -> error = "Les exercices de cette séance n'existent plus."
+                                }
+                            } finally {
+                                isSaving = false
+                            }
+                        }
+                    }
+                ) {
+                    Text("Enregistrer", color = colors.accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !isSaving, onClick = { showDialog = false }) {
+                    Text("Annuler", color = colors.textSecondary)
+                }
+            }
+        )
     }
 }
 

@@ -56,6 +56,7 @@ import com.trackself.app.data.db.WorkoutSessionEntity
 import com.trackself.app.data.db.WorkoutSessionWithSets
 import com.trackself.app.data.db.WorkoutTemplateWithExercises
 import com.trackself.app.data.repository.TrackSelfRepository
+import com.trackself.app.data.repository.isEphemeralSession
 import com.trackself.app.ui.components.PillFilterChip
 import com.trackself.app.ui.components.ScreenTitleHeader
 import com.trackself.app.ui.components.TrackSelfCard
@@ -63,21 +64,26 @@ import com.trackself.app.ui.theme.TrackSelfThemeTokens
 import com.trackself.app.util.FormatUtils
 import kotlinx.coroutines.launch
 
-private sealed interface HistoryFilter {
+internal sealed interface HistoryFilter {
     data object All : HistoryFilter
+    data object Ephemeral : HistoryFilter
     data class ActiveTemplate(val templateId: Long, val templateName: String) : HistoryFilter
     data class Archived(val templateId: Long? = null) : HistoryFilter
 }
 
-private fun filterSessions(
+internal val WorkoutSessionWithSets.isEphemeral: Boolean
+    get() = isEphemeralSession(session.templateId, session.templateName)
+
+internal fun filterSessions(
     sessions: List<WorkoutSessionWithSets>,
     filter: HistoryFilter,
     archivedTemplateIds: Set<Long>
 ): List<WorkoutSessionWithSets> = when (filter) {
     HistoryFilter.All -> sessions
+    HistoryFilter.Ephemeral -> sessions.filter { it.isEphemeral }
     is HistoryFilter.ActiveTemplate -> sessions.filter {
         it.session.templateId == filter.templateId ||
-            (it.session.templateId == null && it.session.templateName.equals(filter.templateName, ignoreCase = true))
+            (it.session.templateId == null && !it.isEphemeral && it.session.templateName.equals(filter.templateName, ignoreCase = true))
     }
     is HistoryFilter.Archived -> {
         if (filter.templateId == null) {
@@ -111,7 +117,9 @@ fun HistoriqueTab(
         archivedTemplates.map { it.id }.toSet()
     }
 
-    LaunchedEffect(activeTemplates, archivedTemplates) {
+    val hasEphemeralSessions = remember(sessions) { sessions.any { it.isEphemeral } }
+
+    LaunchedEffect(activeTemplates, archivedTemplates, hasEphemeralSessions) {
         when (val filter = selectedFilter) {
             is HistoryFilter.ActiveTemplate -> {
                 val match = activeTemplates.firstOrNull { it.id == filter.templateId }
@@ -125,6 +133,7 @@ fun HistoriqueTab(
                     selectedFilter = HistoryFilter.Archived(null)
                 }
             }
+            HistoryFilter.Ephemeral -> if (!hasEphemeralSessions) selectedFilter = HistoryFilter.All
             HistoryFilter.All -> Unit
         }
     }
@@ -135,8 +144,9 @@ fun HistoriqueTab(
             val idx = activeTemplates.indexOfFirst { it.id == filter.templateId }
             if (idx >= 0) idx + 1 else 0
         }
+        HistoryFilter.Ephemeral -> activeTemplates.size + 1
         is HistoryFilter.Archived -> {
-            val base = activeTemplates.size + 1
+            val base = activeTemplates.size + 2
             val subIdx = if (filter.templateId == null) {
                 0
             } else {
@@ -184,6 +194,15 @@ fun HistoriqueTab(
                         selected = (selectedFilter as? HistoryFilter.ActiveTemplate)?.templateId == template.id,
                         onClick = { selectFilter(HistoryFilter.ActiveTemplate(template.id, template.name)) }
                     )
+                }
+                if (hasEphemeralSessions) {
+                    item(key = "filter_ephemeral") {
+                        PillFilterChip(
+                            label = "Séances libres",
+                            selected = selectedFilter == HistoryFilter.Ephemeral,
+                            onClick = { selectFilter(HistoryFilter.Ephemeral) }
+                        )
+                    }
                 }
                 item(key = "filter_archived") {
                     PillFilterChip(
