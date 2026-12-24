@@ -36,9 +36,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -350,6 +350,30 @@ fun TrackSelfNumericKeypad(
     }
 }
 
+/**
+ * Blinking caret of the focused numeric field. The alpha is only read in the layer block,
+ * so blinking never recomposes the field around it. Compose it only while the field is selected.
+ */
+@Composable
+internal fun NumericKeypadCursor() {
+    val cursorAlpha = rememberInfiniteTransition(label = "numericKeypadCursor").animateFloat(
+        initialValue = 1f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 520),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "numericKeypadCursorAlpha"
+    )
+    Box(
+        modifier = Modifier
+            .width(2.dp)
+            .height(18.dp)
+            .graphicsLayer { alpha = cursorAlpha.value }
+            .background(TrackSelfThemeTokens.colors.accent)
+    )
+}
+
 @Composable
 fun TrackSelfNumericField(
     label: String?,
@@ -371,21 +395,6 @@ fun TrackSelfNumericField(
         animationSpec = tween(durationMillis = 160),
         label = "numericFieldBorderColor"
     )
-    val cursorAlpha = if (isSelected) {
-        val infiniteTransition = rememberInfiniteTransition(label = "numericFieldCursor")
-        val alpha by infiniteTransition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 520),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "numericFieldCursorAlpha"
-        )
-        alpha
-    } else {
-        0f
-    }
 
     Column(modifier = modifier) {
         if (!label.isNullOrBlank()) {
@@ -442,13 +451,7 @@ fun TrackSelfNumericField(
                     }
                     if (isSelected) {
                         Spacer(Modifier.width(1.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(2.dp)
-                                .height(18.dp)
-                                .alpha(cursorAlpha)
-                                .background(colors.accent)
-                        )
+                        NumericKeypadCursor()
                     }
                 }
                 if (suffix.isNotEmpty()) {

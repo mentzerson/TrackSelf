@@ -78,6 +78,8 @@ import com.trackself.app.data.db.ExerciseEntity
 import com.trackself.app.data.db.ExerciseSeedData
 import com.trackself.app.data.db.WorkoutSessionWithSets
 import com.trackself.app.data.db.WorkoutSetLogEntity
+import com.trackself.app.ui.components.AnimatedMetricBar
+import com.trackself.app.ui.components.barFraction
 import com.trackself.app.ui.components.ChartPoint
 import com.trackself.app.ui.components.HexagonRadarChart
 import com.trackself.app.ui.components.RadarChartAxis
@@ -1132,14 +1134,9 @@ private fun SubMuscleSetsSection(
                             HorizontalDivider(color = colors.border)
                         }
                         val isExpanded = expandedKey == item.key
-                        val fraction = (item.totalSets.toFloat() / maxSets.toFloat()).coerceIn(0.04f, 1f)
-                        val animatedFraction by animateFloatAsState(
-                            targetValue = fraction,
-                            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-                            label = "subMuscleBar_${item.key}"
-                        )
+                        val fraction = barFraction(item.totalSets.toFloat(), maxSets.toFloat(), minFraction = 0.04f)
                         val avgPerBucket = item.totalSets.toDouble() / bucketCount
-                        val avgText = String.format(Locale.FRANCE, "%.1f", avgPerBucket)
+                        val avgText = remember(avgPerBucket) { String.format(Locale.FRANCE, "%.1f", avgPerBucket) }
                         val sharePct = if (result.totalSets > 0) {
                             (item.totalSets * 100.0 / result.totalSets).roundToInt()
                         } else {
@@ -1205,21 +1202,12 @@ private fun SubMuscleSetsSection(
 
                             Spacer(Modifier.height(8.dp))
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(colors.cardElevated)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(animatedFraction)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(item.color)
-                                )
-                            }
+                            AnimatedMetricBar(
+                                fraction = fraction,
+                                color = item.color,
+                                trackColor = colors.cardElevated,
+                                modifier = Modifier.fillMaxWidth()
+                            )
 
                             Spacer(Modifier.height(6.dp))
 
@@ -1593,14 +1581,9 @@ private fun MuscleGroupSetsSection(
                             HorizontalDivider(color = colors.border)
                         }
                         val isExpanded = expandedGroup == groupName
-                        val fraction = (totalSets.toFloat() / maxSets.toFloat()).coerceIn(0.04f, 1f)
-                        val animatedFraction by animateFloatAsState(
-                            targetValue = fraction,
-                            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-                            label = "muscleGroupBar_$groupName"
-                        )
+                        val fraction = barFraction(totalSets.toFloat(), maxSets.toFloat(), minFraction = 0.04f)
                         val avgPerBucket = totalSets.toDouble() / bucketCount
-                        val avgText = String.format(Locale.FRANCE, "%.1f", avgPerBucket)
+                        val avgText = remember(avgPerBucket) { String.format(Locale.FRANCE, "%.1f", avgPerBucket) }
                         val sharePct = if (result.totalSets > 0) {
                             (totalSets * 100.0 / result.totalSets).roundToInt()
                         } else {
@@ -1651,21 +1634,12 @@ private fun MuscleGroupSetsSection(
 
                             Spacer(Modifier.height(8.dp))
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(colors.cardElevated)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(animatedFraction)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(groupColor)
-                                )
-                            }
+                            AnimatedMetricBar(
+                                fraction = fraction,
+                                color = groupColor,
+                                trackColor = colors.cardElevated,
+                                modifier = Modifier.fillMaxWidth()
+                            )
 
                             Spacer(Modifier.height(6.dp))
 

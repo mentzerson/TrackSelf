@@ -16,6 +16,9 @@ import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.units.Mass
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -196,6 +199,8 @@ class HealthConnectManager(private val context: Context) {
         return try {
             val granted = client.permissionController.getGrantedPermissions()
             HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY in granted
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             false
         }
@@ -212,11 +217,18 @@ class HealthConnectManager(private val context: Context) {
     /**
      * Reads daily step counts over the past [days] days (default 365) using 14-day chunks
      * of daily period aggregation, followed by a paginated raw StepsRecord safety net
-     * so no day present in Health Connect is missed.
+     * so no day present in Health Connect is missed. Runs off the main thread.
      */
     suspend fun readDailyStepsHistoryDetailed(
         days: Int = 365,
         historyGrantedOverride: Boolean? = null
+    ): StepsHistoryResult = withContext(Dispatchers.Default) {
+        loadDailyStepsHistory(days, historyGrantedOverride)
+    }
+
+    private suspend fun loadDailyStepsHistory(
+        days: Int,
+        historyGrantedOverride: Boolean?
     ): StepsHistoryResult {
         val client = getClientOrNull()
             ?: return StepsHistoryResult(emptyMap(), null, 0, false)
@@ -258,6 +270,8 @@ class HealthConnectManager(private val context: Context) {
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 hadChunkError = true
                 needsDayFallback = true
@@ -274,6 +288,8 @@ class HealthConnectManager(private val context: Context) {
                         if (steps > 0) {
                             result[day] = steps
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: SecurityException) {
                         hitHistoryLimit = true
                         break
@@ -322,6 +338,8 @@ class HealthConnectManager(private val context: Context) {
                     pages++
                 } while (pageToken != null && pages < 100)
                 truncated = pageToken != null
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // Tolerate SecurityException or provider read limits
             }
@@ -359,11 +377,20 @@ class HealthConnectManager(private val context: Context) {
     /**
      * Reads daily steps and sleep (with stages) for the past [days] days (including today).
      * Uses aggregate() for steps to avoid double counting between phone and Galaxy Watch.
+     * Runs off the main thread.
      */
     suspend fun readRecentDailyHealth(
         days: Int = 14,
         includeSteps: Boolean = true,
         includeSleep: Boolean = true
+    ): List<SyncedDayHealth> = withContext(Dispatchers.Default) {
+        loadRecentDailyHealth(days, includeSteps, includeSleep)
+    }
+
+    private suspend fun loadRecentDailyHealth(
+        days: Int,
+        includeSteps: Boolean,
+        includeSleep: Boolean
     ): List<SyncedDayHealth> {
         if (!includeSteps && !includeSleep) return emptyList()
         val client = getClientOrNull() ?: return emptyList()
@@ -422,6 +449,8 @@ class HealthConnectManager(private val context: Context) {
     ): Int {
         return try {
             readStepsForRangeOrThrow(client, start, end)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             0
         }
@@ -461,6 +490,8 @@ class HealthConnectManager(private val context: Context) {
             allRecords
                 .groupBy { it.endTime.atZone(zone).toLocalDate() }
                 .mapValues { (_, matching) -> computeSleepBreakdown(matching) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             emptyMap()
         }
@@ -520,7 +551,12 @@ class HealthConnectManager(private val context: Context) {
         )
     }
 
-    suspend fun readRecentWeights(days: Int = 30): List<SyncedWeightEntry> {
+    /** Reads the weigh-ins of the past [days] days written by other apps. Runs off the main thread. */
+    suspend fun readRecentWeights(days: Int = 30): List<SyncedWeightEntry> = withContext(Dispatchers.Default) {
+        loadRecentWeights(days)
+    }
+
+    private suspend fun loadRecentWeights(days: Int): List<SyncedWeightEntry> {
         val client = getClientOrNull() ?: return emptyList()
         val zone = ZoneId.systemDefault()
         val end = Instant.now()
@@ -542,6 +578,8 @@ class HealthConnectManager(private val context: Context) {
                     recordedAt = record.time.toEpochMilli()
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             emptyList()
         }

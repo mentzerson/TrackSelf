@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -124,6 +125,14 @@ private fun normalizeMoodTag(raw: String): String {
 /** A blank field means "no weight": the grey placeholder is only a hint, never saved. */
 internal fun parseCheckInWeight(input: String): Double? = input.trim().replace(",", ".").toDoubleOrNull()
 
+/** Saving while a photo is still being copied would drop it from the check-in. */
+internal fun canSaveCheckIn(isLoaded: Boolean, isSaving: Boolean, pendingPhotoCopies: Int): Boolean =
+    isLoaded && !isSaving && pendingPhotoCopies <= 0
+
+/** Pending count once a copy has settled, whether it succeeded, failed or was cancelled. */
+internal fun pendingPhotoCopiesAfterSettled(pendingPhotoCopies: Int): Int =
+    (pendingPhotoCopies - 1).coerceAtLeast(0)
+
 @Composable
 fun CheckInEditorScreen(
     checkInId: Long?,
@@ -168,6 +177,7 @@ fun CheckInEditorScreen(
     var hasHydratedFromDb by rememberSaveable(checkInId) { mutableStateOf(false) }
     var isLoaded by remember(checkInId) { mutableStateOf(checkInId == null || checkInId <= 0L) }
     var isSaving by remember { mutableStateOf(false) }
+    var pendingPhotoCopies by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(checkInId) {
         if (checkInId != null && checkInId > 0L) {
@@ -212,18 +222,25 @@ fun CheckInEditorScreen(
         }
     }
 
+    fun importPhoto(slot: PhotoSlot, copyToStorage: () -> String?) {
+        pendingPhotoCopies++
+        scope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) { copyToStorage() }
+                if (saved != null) assignPhoto(slot, saved)
+            } finally {
+                pendingPhotoCopies = pendingPhotoCopiesAfterSettled(pendingPhotoCopies)
+            }
+        }
+    }
+
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         val slot = activePhotoSlot
         if (uri != null && slot != null) {
             val appContext = context.applicationContext
-            scope.launch {
-                val saved = withContext(Dispatchers.IO) {
-                    PhotoStorage.copyUriToInternalStorage(appContext, uri, slot.tag)
-                }
-                if (saved != null) assignPhoto(slot, saved)
-            }
+            importPhoto(slot) { PhotoStorage.copyUriToInternalStorage(appContext, uri, slot.tag) }
         }
     }
 
@@ -235,12 +252,7 @@ fun CheckInEditorScreen(
         pendingCameraPath = null
         if (success && slot != null && tempPath != null) {
             val appContext = context.applicationContext
-            scope.launch {
-                val saved = withContext(Dispatchers.IO) {
-                    PhotoStorage.moveTempFileToInternal(appContext, File(tempPath), slot.tag)
-                }
-                if (saved != null) assignPhoto(slot, saved)
-            }
+            importPhoto(slot) { PhotoStorage.moveTempFileToInternal(appContext, File(tempPath), slot.tag) }
         }
     }
 
@@ -294,9 +306,9 @@ fun CheckInEditorScreen(
                             .padding(horizontal = 18.dp, vertical = 14.dp)
                     ) {
                         Button(
-                            enabled = isLoaded && !isSaving,
+                            enabled = canSaveCheckIn(isLoaded, isSaving, pendingPhotoCopies),
                             onClick = {
-                                if (!isLoaded || isSaving) return@Button
+                                if (!canSaveCheckIn(isLoaded, isSaving, pendingPhotoCopies)) return@Button
                                 isSaving = true
                                 scope.launch {
                                     try {
@@ -335,12 +347,25 @@ fun CheckInEditorScreen(
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.accent,
-                                contentColor = colors.onAccent
+                                contentColor = colors.onAccent,
+                                disabledContainerColor = colors.cardElevated,
+                                disabledContentColor = colors.textSecondary
                             )
                         ) {
-                            Icon(Icons.Rounded.Check, null, tint = colors.onAccent)
-                            Spacer(Modifier.width(8.dp))
-                            Text("ENREGISTRER MON BILAN", color = colors.onAccent, fontWeight = FontWeight.Black)
+                            // Icon and text follow the button content color, enabled or not
+                            if (pendingPhotoCopies > 0) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = colors.textSecondary,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text("TRAITEMENT DE LA PHOTO…", fontWeight = FontWeight.Black)
+                            } else {
+                                Icon(Icons.Rounded.Check, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("ENREGISTRER MON BILAN", fontWeight = FontWeight.Black)
+                            }
                         }
                     }
                 }

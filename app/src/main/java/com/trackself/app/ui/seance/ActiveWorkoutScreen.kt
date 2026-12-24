@@ -14,12 +14,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -98,8 +94,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -137,11 +133,14 @@ import com.trackself.app.data.repository.EPHEMERAL_TEMPLATE_ID
 import com.trackself.app.data.repository.EPHEMERAL_WORKOUT_NAME
 import com.trackself.app.data.repository.TemplateExerciseDraft
 import com.trackself.app.data.repository.TrackSelfRepository
+import com.trackself.app.ui.components.NumericKeypadCursor
 import com.trackself.app.ui.components.TrackSelfCard
 import com.trackself.app.ui.components.TrackSelfNumericKeypadOverlay
 import com.trackself.app.ui.components.applyNumericKeypadBackspace
 import com.trackself.app.ui.components.applyNumericKeypadInput
 import com.trackself.app.ui.components.applyNumericKeypadStep
+import com.trackself.app.ui.components.barFraction
+import com.trackself.app.ui.components.clampBarFraction
 import com.trackself.app.ui.components.pressScale
 import com.trackself.app.ui.theme.TrackSelfThemeTokens
 import com.trackself.app.ui.theme.accentShimmer
@@ -2484,17 +2483,16 @@ private fun ActiveWorkoutRestTimerBanner(
         enter = slideInVertically { it } + fadeIn(),
         exit = slideOutVertically { it } + fadeOut()
     ) {
-        val targetProgress = if (restTimerState.totalSeconds > 0) {
-            (restTimerState.remainingSeconds.toFloat() / restTimerState.totalSeconds.toFloat())
-                .coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-        val animatedProgress by animateFloatAsState(
-            targetValue = targetProgress,
+        // Kept as a State and read in the draw phase only: no recomposition between two seconds
+        val animatedProgress = animateFloatAsState(
+            targetValue = barFraction(
+                value = restTimerState.remainingSeconds.toFloat(),
+                total = restTimerState.totalSeconds.toFloat()
+            ),
             animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
             label = "restBarProgress"
         )
+        val fillColor = colors.accent
         val minusInteraction = remember { MutableInteractionSource() }
         val plusInteraction = remember { MutableInteractionSource() }
         val skipInteraction = remember { MutableInteractionSource() }
@@ -2509,14 +2507,13 @@ private fun ActiveWorkoutRestTimerBanner(
                     .fillMaxWidth()
                     .height(4.dp)
                     .background(colors.cardElevated)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(animatedProgress)
-                        .height(4.dp)
-                        .background(colors.accent)
-                )
-            }
+                    .drawBehind {
+                        drawRect(
+                            color = fillColor,
+                            size = size.copy(width = size.width * clampBarFraction(animatedProgress.value))
+                        )
+                    }
+            )
 
             Row(
                 modifier = Modifier
@@ -2691,22 +2688,6 @@ private fun SetValueBox(
         else -> colors.textPrimary.copy(alpha = 0.30f)
     }
 
-    val cursorAlpha = if (isSelected) {
-        val infiniteTransition = rememberInfiniteTransition(label = "keypadCursor")
-        val alpha by infiniteTransition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 520),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "keypadCursorAlpha"
-        )
-        alpha
-    } else {
-        0f
-    }
-
     Box(
         modifier = modifier
             .height(38.dp)
@@ -2748,13 +2729,7 @@ private fun SetValueBox(
             }
             if (isSelected) {
                 Spacer(Modifier.width(1.dp))
-                Box(
-                    modifier = Modifier
-                        .width(2.dp)
-                        .height(18.dp)
-                        .alpha(cursorAlpha)
-                        .background(colors.accent)
-                )
+                NumericKeypadCursor()
             }
         }
     }

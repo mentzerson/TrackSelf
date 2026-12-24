@@ -162,14 +162,16 @@ fun TrackSelfRoot(
     val updateState by container.updateManager.state.collectAsState()
     val popupRelease by container.updateManager.popupRelease.collectAsState()
 
-    val templatesState by container.repository.observeTemplates().collectAsState(initial = null)
+    // One Flow instance per query: a root recomposition must not restart the Room reads
+    val repository = container.repository
+    val templatesState by remember(repository) { repository.observeTemplates() }.collectAsState(initial = null)
     val templatesReady = templatesState != null
     val initialDataReady by container.isInitialDataReady.collectAsState()
     val templates = templatesState ?: emptyList()
-    val exercises by container.repository.observeExercises().collectAsState(initial = emptyList())
-    val sessions by container.repository.observeSessions().collectAsState(initial = emptyList())
-    val checkIns by container.repository.observeCheckIns().collectAsState(initial = emptyList())
-    val dailyHealthLogs by container.repository.observeDailyHealth().collectAsState(initial = emptyList())
+    val exercises by remember(repository) { repository.observeExercises() }.collectAsState(initial = emptyList())
+    val sessions by remember(repository) { repository.observeSessions() }.collectAsState(initial = emptyList())
+    val checkIns by remember(repository) { repository.observeCheckIns() }.collectAsState(initial = emptyList())
+    val dailyHealthLogs by remember(repository) { repository.observeDailyHealth() }.collectAsState(initial = emptyList())
 
     val isAppReady = prefsReady && templatesReady && initialDataReady
     fun navigateSingleTop(route: String) {
